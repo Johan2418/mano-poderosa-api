@@ -55,7 +55,10 @@ services:
         value: "50"
       - key: INTERVALO_VENCIMIENTO_MINUTOS
         value: "5"
-      - key: LIMITE_INTENTOS_AUTH
-        value: "20"
+      # Cada 15 minutos: rechazos por correo e IP, y total por IP (un aula entera comparte una).
+      - key: LIMITE_INTENTOS_CORREO
+        value: "10"
+      - key: LIMITE_INTENTOS_IP
+        value: "300"
       - key: EXPO_ACCESS_TOKEN
         sync: false

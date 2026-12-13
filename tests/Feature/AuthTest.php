@@ -4,15 +4,21 @@ namespace Tests\Feature;
 
 use App\Models\Cliente;
 use App\Models\Usuario;
+use App\Providers\AppServiceProvider;
 use App\Services\CuentasServicio;
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -413,37 +419,129 @@ class AuthTest extends TestCase
 
     // --- límite de intentos ---
 
-    public function test_intento_21_devuelve_429(): void
+    private function intentarLogin(string $correo, string $clave = 'incorrecta', string $ip = '203.0.113.9'): TestResponse
     {
-        $datos = ['correo' => 'nadie@correo.com', 'clave' => 'incorrecta'];
-        for ($i = 0; $i < 20; $i++) {
-            $this->postJson('/api/v1/auth/login', $datos)->assertUnauthorized();
+        return $this->withServerVariables(['REMOTE_ADDR' => $ip])->postJson('/api/v1/auth/login', compact('correo', 'clave'));
+    }
+
+    public function test_el_intento_fallido_11_con_el_mismo_correo_devuelve_429(): void
+    {
+        $this->usuarioConClave('ana@mitienda.com', 'secreta1');
+        for ($i = 0; $i < 10; $i++) {
+            $this->intentarLogin('ana@mitienda.com')->assertUnauthorized();
         }
-        $this->postJson('/api/v1/auth/login', $datos)
+        // Ni siquiera la clave correcta: el límite corta antes de comprobarla.
+        $this->intentarLogin('ana@mitienda.com', 'secreta1')
             ->assertStatus(429)
             ->assertJsonPath('error.codigo', 'DEMASIADOS_INTENTOS')
             ->assertJsonPath('error.mensaje', 'Demasiados intentos. Espera unos minutos.');
+
+        // En la misma red, otra cuenta sigue entrando; y la misma cuenta, desde otra red.
+        $this->intentarLogin('otro@mitienda.com')->assertUnauthorized();
+        $this->intentarLogin('ana@mitienda.com', 'secreta1', '198.51.100.7')->assertOk();
     }
 
-    public function test_el_limite_sale_de_la_configuracion_y_se_comparte_con_el_registro(): void
+    public function test_un_aula_de_40_personas_con_la_misma_ip_puede_registrarse_y_entrar(): void
     {
-        config(['manodura.limite_intentos_auth' => 2]);
+        for ($i = 10; $i < 50; $i++) {
+            $correo = "persona{$i}@prueba.com";
+            $this->postJson('/api/v1/auth/registro', ['correo' => $correo, 'telefono' => "09900000{$i}"] + self::REGISTRO)->assertCreated();
+            $this->intentarLogin($correo, 'equivocada', '127.0.0.1')->assertUnauthorized();
+            $this->intentarLogin($correo, self::REGISTRO['clave'], '127.0.0.1')->assertOk();
+        }
+    }
 
-        $this->postJson('/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => 'x'])->assertUnauthorized();
+    public function test_un_login_correcto_no_gasta_el_cupo_del_correo(): void
+    {
+        config(['manodura.limite_intentos_correo' => 2]);
+        $this->usuarioConClave('ana@mitienda.com', 'secreta1');
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->intentarLogin('ana@mitienda.com', 'secreta1')->assertOk();
+        }
+        $this->intentarLogin('ana@mitienda.com')->assertUnauthorized();
+        // Tampoco lo devuelve: entrar bien no reinicia los fallos.
+        $this->intentarLogin('ana@mitienda.com', 'secreta1')->assertOk();
+        $this->intentarLogin('ana@mitienda.com')->assertUnauthorized();
+        $this->intentarLogin('ana@mitienda.com')->assertStatus(429);
+    }
+
+    public function test_mayusculas_y_espacios_no_dan_un_cupo_nuevo(): void
+    {
+        config(['manodura.limite_intentos_correo' => 2]);
+
+        $this->intentarLogin('ana@mitienda.com')->assertUnauthorized();
+        $this->intentarLogin(' ANA@MiTienda.com ')->assertUnauthorized();
+        $this->intentarLogin('Ana@mitienda.com')->assertStatus(429);
+    }
+
+    public function test_el_limite_por_ip_suma_login_y_registro_de_cualquier_correo(): void
+    {
+        config(['manodura.limite_intentos_ip' => 3]);
+
+        $this->intentarLogin('a@b.com')->assertUnauthorized();
         $this->postJson('/api/v1/auth/registro', self::REGISTRO)->assertCreated();
-        $this->postJson('/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => 'x'])->assertStatus(429);
+        $this->intentarLogin(self::REGISTRO['correo'], self::REGISTRO['clave'])->assertOk();
+        $this->intentarLogin('c@d.com')->assertStatus(429);
         $this->postJson('/api/v1/auth/registro', ['correo' => 'otra@prueba.com'] + self::REGISTRO)->assertStatus(429);
+        $this->intentarLogin('c@d.com', ip: '198.51.100.7')->assertUnauthorized();
     }
 
-    public function test_el_limite_se_reinicia_a_los_15_minutos(): void
+    public function test_el_registro_rechazado_gasta_el_cupo_del_correo_pero_un_formulario_invalido_no(): void
     {
-        config(['manodura.limite_intentos_auth' => 1]);
-        $datos = ['correo' => 'a@b.com', 'clave' => 'x'];
+        config(['manodura.limite_intentos_correo' => 2]);
+        $this->usuarioConClave(self::REGISTRO['correo'], 'secreta1');
 
-        $this->postJson('/api/v1/auth/login', $datos)->assertUnauthorized();
-        $this->postJson('/api/v1/auth/login', $datos)->assertStatus(429);
+        for ($i = 0; $i < 3; $i++) {
+            $this->postJson('/api/v1/auth/registro', ['clave' => '1'] + self::REGISTRO)->assertStatus(400);
+        }
+        for ($i = 0; $i < 2; $i++) {
+            $this->postJson('/api/v1/auth/registro', self::REGISTRO)->assertStatus(409);
+        }
+        $this->postJson('/api/v1/auth/registro', self::REGISTRO)->assertStatus(429);
+    }
+
+    public function test_sin_un_correo_de_texto_solo_cuenta_el_limite_por_ip(): void
+    {
+        config(['manodura.limite_intentos_correo' => 1, 'manodura.limite_intentos_ip' => 12]);
+
+        foreach ([[], ['correo' => null], ['correo' => ''], ['correo' => ['x']], ['correo' => ['a' => 'b']], ['correo' => 5]] as $cuerpo) {
+            foreach (['login', 'registro'] as $ruta) {
+                $this->postJson("/api/v1/auth/{$ruta}", $cuerpo + ['clave' => 'x'])
+                    ->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION');
+            }
+        }
+        $this->postJson('/api/v1/auth/login', [])->assertStatus(429);
+    }
+
+    public function test_la_cache_no_guarda_el_correo_ni_la_ip_en_claro(): void
+    {
+        // Como en producción: el limitador guarda en la tabla "cache".
+        $this->app->instance(RateLimiter::class, new RateLimiter(Cache::store('database')));
+        Facade::clearResolvedInstance(RateLimiter::class);
+        (new AppServiceProvider($this->app))->boot();
+
+        $this->intentarLogin('ana@mitienda.com')->assertUnauthorized();
+
+        $claves = DB::table('cache')->pluck('key');
+        $this->assertCount(4, $claves); // contador y vencimiento de cada nivel
+        $this->assertStringNotContainsString('ana@', $claves->implode(' '));
+        $this->assertStringNotContainsString('203.0.113.9', $claves->implode(' '));
+    }
+
+    public function test_los_limites_se_reinician_a_los_15_minutos(): void
+    {
+        config(['manodura.limite_intentos_correo' => 1]);
+
+        $this->intentarLogin('a@b.com')->assertUnauthorized();
+        $this->intentarLogin('a@b.com')->assertStatus(429);
         $this->travel(16)->minutes();
-        $this->postJson('/api/v1/auth/login', $datos)->assertUnauthorized();
+        $this->intentarLogin('a@b.com')->assertUnauthorized();
+
+        config(['manodura.limite_intentos_ip' => 1]);
+        $this->intentarLogin('c@d.com')->assertStatus(429);
+        $this->travel(16)->minutes();
+        $this->intentarLogin('c@d.com')->assertUnauthorized();
     }
 
     public function test_la_ip_sale_de_la_ultima_entrada_de_x_forwarded_for(): void
@@ -458,9 +556,21 @@ class AuthTest extends TestCase
         $this->withServerVariables($proxy)->withoutHeader('X-Forwarded-For')->getJson('/api/v1/prueba/ip')->assertJsonPath('ip', '10.0.0.1');
     }
 
+    /** Con más de un proxy la IP es la del último: el límite sería compartido, pero nunca falsificable. */
+    public function test_con_dos_proxies_el_cliente_tampoco_controla_la_ip(): void
+    {
+        Route::get('/api/v1/prueba/ip', fn (Request $r) => response()->json(['ip' => $r->ip()]));
+
+        foreach (['6.6.6.6', '7.7.7.7, 10.0.0.9'] as $falsa) {
+            $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])
+                ->withHeader('X-Forwarded-For', "{$falsa}, 203.0.113.9, 172.70.1.1")
+                ->getJson('/api/v1/prueba/ip')->assertJsonPath('ip', '172.70.1.1');
+        }
+    }
+
     public function test_falsear_x_forwarded_for_no_evade_el_limite(): void
     {
-        config(['manodura.limite_intentos_auth' => 3]);
+        config(['manodura.limite_intentos_ip' => 3]);
         $datos = ['correo' => 'a@b.com', 'clave' => 'x'];
         $desdeProxy = fn (string $xff) => $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])
             ->withHeader('X-Forwarded-For', $xff)

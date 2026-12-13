@@ -10,8 +10,10 @@ return [
     // Cada cuántos minutos se revisan las reservas vencidas.
     'intervalo_vencimiento_minutos' => (int) env('INTERVALO_VENCIMIENTO_MINUTOS', 5),
 
-    // Intentos de login/registro por IP cada 15 minutos.
-    'limite_intentos_auth' => (int) env('LIMITE_INTENTOS_AUTH', 20),
+    // Login y registro, cada 15 minutos. Por correo e IP solo cuentan los rechazos (clave incorrecta
+    // o datos ya registrados); por IP cuentan todos, porque una red compartida usa una sola IP.
+    'limite_intentos_correo' => (int) env('LIMITE_INTENTOS_CORREO', 10),
+    'limite_intentos_ip' => (int) env('LIMITE_INTENTOS_IP', 300),
 
     // Crea los clientes demo al sembrar.
     'sembrar_demo' => filter_var(env('SEMBRAR_DEMO', false), FILTER_VALIDATE_BOOLEAN),
