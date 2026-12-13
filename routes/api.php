@@ -54,6 +54,7 @@ Route::prefix('reservas')->middleware('auth:sanctum')->controller(ReservaControl
     Route::put('{id}', 'update')->middleware('rol:cliente');
     Route::post('{id}/avanzar', 'avanzar')->middleware('rol:admin');
     Route::post('{id}/cancelar', 'cancelar');
+    Route::post('{id}/entregar', 'entregar')->middleware('rol:admin');
 });
 
 Route::prefix('push-tokens')->middleware('auth:sanctum')->controller(PushTokenController::class)->group(function () {

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AvanzarReservaRequest;
+use App\Http\Requests\EntregarRequest;
 use App\Http\Requests\ListarReservasRequest;
 use App\Http\Requests\ReservaRequest;
 use App\Http\Resources\ReservaResource;
@@ -51,6 +52,11 @@ class ReservaController extends Controller
     public function cancelar(Request $peticion, int $id): JsonResponse
     {
         return $this->reserva($this->servicio->cancelar($id, $peticion->user()));
+    }
+
+    public function entregar(EntregarRequest $peticion, int $id): JsonResponse
+    {
+        return $this->reserva($this->servicio->entregar($id, $peticion->user(), $peticion->datos()));
     }
 
     private function reserva(Reserva $reserva, int $estado = 200): JsonResponse

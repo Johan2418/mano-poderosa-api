@@ -10,6 +10,7 @@ use App\Models\PushToken;
 use App\Models\Reserva;
 use App\Models\ReservaItem;
 use App\Models\Usuario;
+use App\Services\ArchivosServicio;
 use App\Services\AvisosServicio;
 use App\Services\CuentasServicio;
 use App\Services\ReservasServicio;
@@ -565,7 +566,7 @@ class ReservasTest extends TestCase
     /** Servicio cuyos códigos salen de una lista fija. */
     private function servicioConCodigos(array $codigos): ReservasServicio
     {
-        $servicio = new class($this->app->make(StockServicio::class), $this->app->make(CuentasServicio::class), $this->app->make(AvisosServicio::class)) extends ReservasServicio
+        $servicio = new class($this->app->make(StockServicio::class), $this->app->make(CuentasServicio::class), $this->app->make(AvisosServicio::class), $this->app->make(ArchivosServicio::class)) extends ReservasServicio
         {
             public array $codigos = [];
 

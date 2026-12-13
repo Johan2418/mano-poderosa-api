@@ -38,6 +38,7 @@ class ReservasServicio
         private readonly StockServicio $stock,
         private readonly CuentasServicio $cuentas,
         private readonly AvisosServicio $avisos,
+        private readonly ArchivosServicio $archivos,
     ) {}
 
     // ---------- Consultas ----------
@@ -213,6 +214,66 @@ class ReservasServicio
             }
             $reserva->update(['estado' => ReglasReserva::CANCELADA, 'cancelada_por' => $usuario->id]);
             $this->devolverStock($reserva, 'cancelacion', $usuario->id);
+
+            return $reserva->load(self::RELACIONES);
+        });
+    }
+
+    // ---------- Entregar ----------
+
+    /**
+     * Entrega la reserva y registra el cargo y el pago en la misma transacción.
+     * Orden de validación: estado, código, monto parcial y acceso al comprobante.
+     *
+     * @param  array{codigo: string, formaPago: string, montoPagado: ?float, comprobanteArchivoId: ?int}  $datos
+     */
+    public function entregar(int $id, Usuario $usuario, array $datos): Reserva
+    {
+        return DB::transaction(function () use ($id, $usuario, $datos) {
+            // Con la fila bloqueada, una segunda entrega simultánea ve el estado ya cambiado.
+            $reserva = $this->obtenerAutorizada($id, $usuario, bloquear: true);
+            if ($reserva->estado !== ReglasReserva::LISTA) {
+                throw $this->transicionInvalida('Solo se puede entregar una reserva "Lista para retirar".', $reserva);
+            }
+            if (! hash_equals($reserva->codigo, $datos['codigo'])) {
+                throw ErrorApp::conflicto('CODIGO_INCORRECTO', 'El código de retiro no es correcto.');
+            }
+
+            $forma = $datos['formaPago'];
+            $totalCentavos = ReglasReserva::totalEnCentavos($reserva->items()->get());
+            $total = Dinero::numero($totalCentavos);
+            if ($forma === 'parcial') {
+                $pagado = $datos['montoPagado'];
+                $centavos = $pagado === null ? 0 : Dinero::centavos($pagado);
+                if ($centavos <= 0 || $centavos >= $totalCentavos) {
+                    throw ErrorApp::validacion(
+                        'En pago parcial el monto pagado debe ser mayor que 0 y menor que el total ('.number_format($total, 2, '.', '').').',
+                        ['total' => $total],
+                        'MONTO_PAGADO_INVALIDO',
+                    );
+                }
+            }
+            $comprobanteId = $datos['comprobanteArchivoId'];
+            if ($comprobanteId) {
+                $this->archivos->verificarAcceso($comprobanteId, $usuario);
+            }
+
+            ['cargo' => $cargo, 'pago' => $pago] = ReglasReserva::efectosDeEntrega($total, $forma, $datos['montoPagado']);
+            $reserva->update([
+                'estado' => ReglasReserva::ENTREGADA,
+                'forma_pago' => $forma,
+                'monto_pagado' => number_format($pago, 2, '.', ''),
+                'comprobante_archivo_id' => $comprobanteId,
+                'entregada_por' => $usuario->id,
+                'entregada_en' => now(),
+            ]);
+
+            $this->cuentas->anotar($reserva->cliente_id, 'cargo', $cargo, 'reserva', (string) $id, "Reserva #{$id} entregada", $usuario->id);
+            if ($pago > 0) {
+                $this->cuentas->anotar(
+                    $reserva->cliente_id, 'pago', $pago, 'entrega', (string) $id, "Pago al retirar la reserva #{$id} ({$forma})", $usuario->id,
+                );
+            }
 
             return $reserva->load(self::RELACIONES);
         });
