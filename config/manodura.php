@@ -16,6 +16,9 @@ return [
     // Crea los clientes demo al sembrar.
     'sembrar_demo' => filter_var(env('SEMBRAR_DEMO', false), FILTER_VALIDATE_BOOLEAN),
 
+    // Clave de las cuentas que crea DemoSeeder (mínimo 8 caracteres). Solo se usa al ejecutarlo.
+    'demo_clave' => env('DEMO_CLAVE'),
+
     // Administrador inicial que crea el sembrado.
     'admin' => [
         'correo' => env('ADMIN_CORREO', 'admin@mitienda.com'),

@@ -38,6 +38,7 @@
         <env name="ADMIN_CLAVE" value=""/>
         <env name="ADMIN_NOMBRE" value="Administrador"/>
         <env name="SEMBRAR_DEMO" value="false"/>
+        <env name="DEMO_CLAVE" value=""/>
         <env name="RESERVA_HORAS_VENCIMIENTO" value="24"/>
         <env name="LIMITE_CREDITO_DEFECTO" value="50"/>
         <env name="INTERVALO_VENCIMIENTO_MINUTOS" value="5"/>
