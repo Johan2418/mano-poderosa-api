@@ -4,7 +4,8 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class ReponerProductoRequest extends FormRequest
+/** Cantidad que entra (reposición) o sale (salida) del stock. */
+class CantidadProductoRequest extends FormRequest
 {
     public function rules(): array
     {

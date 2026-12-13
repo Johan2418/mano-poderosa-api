@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Mano Poderosa API v1",
-    "description": "Los 36 endpoints de la API en un recorrido completo, con comprobaciones en cada petición.\n\nAntes de empezar: completar baseUrl (sin /api/v1), adminCorreo y adminClave en un entorno (environment) de Postman, no en la colección. La cuenta de cliente se registra sola con datos ficticios y una clave al azar. Ejecutar las carpetas en orden: cada petición guarda los ids que usan las siguientes.\n\nPara las subidas, el directorio de trabajo de Postman debe ser docs/postman. No compartir ni subir la colección con credenciales o tokens.",
+    "description": "Los 38 endpoints de la API en un recorrido completo, con comprobaciones en cada petición.\n\nAntes de empezar: completar baseUrl (sin /api/v1), adminCorreo y adminClave en un entorno (environment) de Postman, no en la colección. La cuenta de cliente se registra sola con datos ficticios y una clave al azar. Ejecutar las carpetas en orden: cada petición guarda los ids que usan las siguientes.\n\nPara las subidas, el directorio de trabajo de Postman debe ser docs/postman. No compartir ni subir la colección con credenciales o tokens.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -771,6 +771,128 @@
           }
         },
         {
+          "name": "Registrar salida de stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Resta del stock', () => pm.expect(pm.response.json().producto.stock).to.eql(6));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/salida",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}",
+                "salida"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cantidad\": 2,\n  \"nota\": \"Producto dañado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. Queda en el historial con motivo ajuste."
+          }
+        },
+        {
+          "name": "Registrar salida sin stock suficiente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código STOCK_INSUFICIENTE', () => pm.expect(pm.response.json().error.codigo).to.eql('STOCK_INSUFICIENTE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/salida",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}",
+                "salida"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cantidad\": 99\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No cambia el stock."
+          }
+        },
+        {
           "name": "Conteo de stock",
           "event": [
             {
@@ -840,7 +962,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Responde 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Registra alta, reposición y conteo', () => pm.expect(pm.response.json().movimientos.map((m) => m.motivo)).to.eql(['conteo', 'reposicion', 'alta']));"
+                  "pm.test('Registra alta, reposición, salida y conteo', () => pm.expect(pm.response.json().movimientos.map((m) => m.motivo)).to.eql(['conteo', 'ajuste', 'reposicion', 'alta']));"
                 ]
               }
             }
@@ -2745,6 +2867,117 @@
               ]
             },
             "description": "Administrador. Saca del catálogo el producto creado en este recorrido."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cerrar sesión",
+      "item": [
+        {
+          "name": "Cerrar sesión del cliente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pushToken\": \"ExponentPushToken[ejemplo]\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Autenticado. Borra solo el token de esta sesión y, si se envía pushToken y es propio, su registro. Aquí el registro ya se quitó: tampoco falla."
+          }
+        },
+        {
+          "name": "Usar el token después de cerrar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código NO_AUTENTICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('NO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/yo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "yo"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "El token borrado ya no sirve."
           }
         }
       ]

@@ -53,7 +53,7 @@ return [
     |
     */
 
-    // 7 días, como el JWT del backend Node.
+    // 7 días (en minutos), el mismo plazo que en el backend Node.
     'expiration' => 10080,
 
     /*

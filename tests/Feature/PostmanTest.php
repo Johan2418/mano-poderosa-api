@@ -45,7 +45,7 @@ class PostmanTest extends TestCase
 
         sort($documentadas);
         sort($registradas);
-        $this->assertCount(36, $documentadas);
+        $this->assertCount(38, $documentadas);
         $this->assertSame($registradas, $documentadas);
     }
 

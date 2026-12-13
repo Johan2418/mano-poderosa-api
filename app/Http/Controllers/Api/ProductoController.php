@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\RecibeArchivo;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ActualizarProductoRequest;
+use App\Http\Requests\CantidadProductoRequest;
 use App\Http\Requests\ContarProductoRequest;
 use App\Http\Requests\CrearProductoRequest;
 use App\Http\Requests\ListarProductosRequest;
-use App\Http\Requests\ReponerProductoRequest;
 use App\Http\Resources\MovimientoStockResource;
 use App\Http\Resources\ProductoResource;
 use App\Services\ProductosServicio;
@@ -48,11 +48,18 @@ class ProductoController extends Controller
         return $this->producto($this->servicio->eliminar($id));
     }
 
-    public function reposicion(ReponerProductoRequest $peticion, int $id): JsonResponse
+    public function reposicion(CantidadProductoRequest $peticion, int $id): JsonResponse
     {
         $datos = $peticion->validated();
 
         return $this->producto($this->servicio->reponer($id, (int) $datos['cantidad'], $datos['nota'] ?? null, $peticion->user()));
+    }
+
+    public function salida(CantidadProductoRequest $peticion, int $id): JsonResponse
+    {
+        $datos = $peticion->validated();
+
+        return $this->producto($this->servicio->retirar($id, (int) $datos['cantidad'], $datos['nota'] ?? null, $peticion->user()));
     }
 
     public function conteo(ContarProductoRequest $peticion, int $id): JsonResponse

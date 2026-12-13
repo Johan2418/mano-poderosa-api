@@ -271,6 +271,64 @@ class ProductosTest extends TestCase
             ->assertOk()->assertJsonPath('producto.stock', self::MAX_INT);
     }
 
+    public function test_salida_resta_stock_y_queda_como_ajuste_en_el_historial(): void
+    {
+        $id = $this->crear(['stock' => 10]);
+        $reposicion = $this->comoAdmin()->postJson("/api/v1/productos/$id/reposicion", ['cantidad' => 1])->assertOk();
+        $r = $this->comoAdmin()->postJson("/api/v1/productos/$id/salida", ['cantidad' => 4, 'nota' => 'Producto dañado'])->assertOk();
+
+        $this->assertSame(7, $r->json('producto.stock'));
+        $this->assertSame(array_keys($reposicion->json('producto')), array_keys($r->json('producto')));
+        $mov = $this->movimientos($id)[0];
+        $this->assertSame(['ajuste', 'Producto dañado', -4, 7], [$mov['motivo'], $mov['referencia'], $mov['delta'], $mov['stockResultante']]);
+        $this->assertNotNull($mov['usuarioId']);
+
+        // La nota es opcional y se puede retirar todo.
+        $this->comoAdmin()->postJson("/api/v1/productos/$id/salida", ['cantidad' => 7])->assertOk()->assertJsonPath('producto.stock', 0);
+        $this->assertNull($this->movimientos($id)[0]['referencia']);
+    }
+
+    public function test_salida_sin_stock_suficiente_es_409_y_no_cambia_nada(): void
+    {
+        $id = $this->crear(['stock' => 3]);
+
+        foreach ([4, self::MAX_INT] as $cantidad) {
+            $this->comoAdmin()->postJson("/api/v1/productos/$id/salida", ['cantidad' => $cantidad])
+                ->assertStatus(409)
+                ->assertJsonPath('error.codigo', 'STOCK_INSUFICIENTE')
+                ->assertJsonPath('error.detalles', ['productoId' => $id, 'disponible' => 3, 'solicitado' => $cantidad]);
+        }
+        $this->assertSame(3, Producto::find($id)->stock);
+        $this->assertCount(1, $this->movimientos($id));
+    }
+
+    public function test_salida_valida_igual_que_reposicion(): void
+    {
+        $id = $this->crear();
+        $casos = [[], ['cantidad' => 1, 'nota' => str_repeat('a', 201)], ['cantidad' => 1, 'nota' => ['x']]];
+        foreach ([0, -1, 1.5, 'abc', [1], null, self::MAX_INT + 1] as $malo) {
+            $casos[] = ['cantidad' => $malo];
+        }
+
+        foreach ($casos as $cuerpo) {
+            $salida = $this->comoAdmin()->postJson("/api/v1/productos/$id/salida", $cuerpo)->assertStatus(400);
+            $reposicion = $this->comoAdmin()->postJson("/api/v1/productos/$id/reposicion", $cuerpo)->assertStatus(400);
+            $this->assertSame($reposicion->json(), $salida->json());
+        }
+        $this->assertSame(3, Producto::find($id)->stock);
+    }
+
+    public function test_salida_exige_administrador_y_un_producto_existente(): void
+    {
+        $id = $this->crear();
+        $this->comoCliente()->postJson("/api/v1/productos/$id/salida", ['cantidad' => 1])->assertForbidden();
+        $this->comoAdmin()->postJson('/api/v1/productos/999999/salida', ['cantidad' => 1])
+            ->assertNotFound()->assertJsonPath('error.codigo', 'NO_ENCONTRADO');
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders()->postJson("/api/v1/productos/$id/salida", ['cantidad' => 1])->assertUnauthorized();
+        $this->assertSame(3, Producto::find($id)->stock);
+    }
+
     public function test_conteo_fija_el_stock_absoluto_y_registra_el_delta(): void
     {
         $id = $this->crear();

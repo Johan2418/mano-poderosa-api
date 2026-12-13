@@ -87,6 +87,12 @@ class ProductosServicio
         return DB::transaction(fn () => $this->stock->aplicarDelta($id, $cantidad, 'reposicion', $nota, $usuario->id));
     }
 
+    /** Salida sin venta (producto dañado, vencido, consumo propio): si no alcanza el stock, no cambia nada. */
+    public function retirar(int $id, int $cantidad, ?string $nota, Usuario $usuario): Producto
+    {
+        return DB::transaction(fn () => $this->stock->aplicarDelta($id, -$cantidad, 'ajuste', $nota, $usuario->id));
+    }
+
     /** Fija el stock contado; la fila se bloquea antes de calcular la diferencia. */
     public function contar(int $id, int $conteo, Usuario $usuario): Producto
     {
