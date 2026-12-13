@@ -125,6 +125,10 @@ class ReservasConcurrenciaTest extends TestCase
         } catch (QueryException $e) {
             // 55P03 = lock_not_available: se agotó lock_timeout esperando la fila.
             $this->assertSame('55P03', $e->errorInfo[0]);
+            // Debe fallar el SELECT que bloquea la reserva, no un UPDATE posterior de la misma fila.
+            $this->assertStringContainsString('for update', strtolower($e->getSql()));
+            $this->assertStringContainsString('"reservas"', $e->getSql());
+            $this->assertStringStartsWith('select', strtolower(ltrim($e->getSql())));
         } finally {
             $otra->rollBack();
         }
