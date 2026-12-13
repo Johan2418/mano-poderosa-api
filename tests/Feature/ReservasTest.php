@@ -18,6 +18,7 @@ use App\Services\StockServicio;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -27,7 +28,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -634,8 +637,30 @@ class ReservasTest extends TestCase
             // Es lo que se escribiría en el log, incluidas las excepciones previas.
             $this->assertStringNotContainsString('7391', (string) $e);
             $this->assertStringNotContainsString('7391', json_encode([$e->getBindings(), $e->errorInfo]));
+            // Sí se conservan el SQLSTATE y la restricción para poder diagnosticar.
+            $this->assertStringContainsString('SQLSTATE[23505]', $e->getMessage());
+            $this->assertStringContainsString('prueba_nota', $e->getMessage());
+            $this->assertSame([], $e->getBindings());
         }
         $this->assertSame(['8888'], $servicio->codigos);
+    }
+
+    public function test_un_deadlock_conserva_el_sqlstate_sin_los_datos(): void
+    {
+        $original = new PDOException('SQLSTATE[40P01]: Deadlock detected: ERROR: deadlock detected DETAIL: Key (codigo)=(7391)');
+        $original->errorInfo = ['40P01', 7, 'ERROR: deadlock detected DETAIL: Key (codigo)=(7391)'];
+        $consulta = new QueryException('pgsql', 'insert into "reservas" ("codigo") values (?)', ['7391'], $original);
+        // Así lo envuelve Laravel: sin errorInfo propio y con el mensaje completo.
+        $deadlock = new DeadlockException($consulta->getMessage(), 0, $consulta);
+
+        $sanea = new ReflectionMethod(ReservasServicio::class, 'sinDatos');
+        $e = $sanea->invoke($this->servicio(), $deadlock);
+
+        $this->assertSame('40P01', $e->errorInfo[0]);
+        $this->assertStringContainsString('SQLSTATE[40P01]', $e->getMessage());
+        $this->assertSame([], $e->getBindings());
+        $this->assertStringNotContainsString('7391', (string) $e);
+        $this->assertNull($e->getPrevious()->getPrevious());
     }
 
     // --- avisos ---

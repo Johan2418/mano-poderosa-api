@@ -156,6 +156,31 @@ class CuentasTest extends TestCase
         $this->assertSame(0.3, $this->servicio()->deuda($id));
     }
 
+    public function test_la_deuda_es_la_misma_en_todas_las_vistas_con_cargo_pago_y_ajustes(): void
+    {
+        $cliente = Cliente::factory()->create(['nombre' => 'Rosa']);
+        $id = $cliente->id;
+        $this->cargo($id, 10.1);
+        $this->servicio()->anotar($id, 'pago', 3.55, 'entrega', '1', null, null);
+        $this->comoAdmin()->postJson(self::CLIENTES."/$id/ajustes", ['monto' => 2.2, 'descripcion' => 'Falta cobrar'])->assertCreated();
+        $this->comoAdmin()->postJson(self::CLIENTES."/$id/ajustes", ['monto' => -1.35, 'descripcion' => 'Error de cobro'])->assertCreated();
+        // El resto de los clientes no influye.
+        $this->cargo(Cliente::factory()->create()->id, 99);
+
+        $lista = collect($this->comoAdmin()->getJson(self::CLIENTES)->assertOk()->json('clientes'))->firstWhere('id', $id);
+        $detalle = $this->comoAdmin()->getJson(self::CLIENTES."/$id")->assertOk()->json('cliente');
+        $cuenta = $this->comoCliente($cliente)->getJson('/api/v1/cuenta')->assertOk();
+        $suma = array_sum(array_map(fn ($m) => (int) round($m['efecto'] * 100), $detalle['movimientos'])) / 100;
+
+        $this->assertSame(7.4, $lista['deuda']);
+        $this->assertSame(7.4, $detalle['deuda']);
+        $this->assertSame(7.4, $cuenta->json('deuda'));
+        $this->assertSame(7.4, $cuenta->json('cliente.deuda'));
+        $this->assertSame(7.4, $this->servicio()->deuda($id));
+        $this->assertSame(7.4, $suma);
+        $this->assertCount(4, $detalle['movimientos']);
+    }
+
     public function test_el_monto_se_redondea_a_2_decimales_antes_de_validar(): void
     {
         $id = $this->mostrador();

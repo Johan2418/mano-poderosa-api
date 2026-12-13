@@ -367,11 +367,21 @@ class ReservasServicio
         return ($e->errorInfo[0] ?? null) === '23505' && str_contains($e->errorInfo[2] ?? '', self::INDICE_CODIGO);
     }
 
-    /** El mismo error sin los valores insertados: el mensaje original incluiría el código en el log. */
+    /**
+     * El mismo error sin los valores insertados: el mensaje original incluiría el código en el log.
+     * Conserva el SQLSTATE y el nombre de la restricción, que no son datos del usuario.
+     */
     private function sinDatos(PDOException $e): QueryException
     {
-        $estado = (string) ($e->errorInfo[0] ?? $e->getCode());
-        $previa = new PDOException("SQLSTATE[{$estado}]: no se pudo insertar la reserva (valores omitidos).");
+        // Un DeadlockException no trae errorInfo propio: el SQLSTATE está en la excepción que envuelve.
+        $actual = $e;
+        while ($actual && ! isset($actual->errorInfo[0])) {
+            $actual = $actual->getPrevious();
+        }
+        $info = $actual->errorInfo ?? [];
+        $estado = (string) ($info[0] ?? $e->getCode());
+        $restriccion = preg_match('/constraint "(\w{1,63})"/', (string) ($info[2] ?? ''), $m) ? " ({$m[1]})" : '';
+        $previa = new PDOException("SQLSTATE[{$estado}]: no se pudo insertar la reserva{$restriccion} (valores omitidos).");
         $previa->errorInfo = [$estado, null, null];
 
         return new QueryException(DB::getDefaultConnection(), 'insert into "reservas"', [], $previa);
