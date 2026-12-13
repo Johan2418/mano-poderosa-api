@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Exceptions\ErrorApp;
+use App\Http\Controllers\Api\Concerns\RecibeArchivo;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ArchivoResource;
 use App\Services\ArchivosServicio;
@@ -12,6 +12,8 @@ use Illuminate\Http\Response;
 
 class ArchivoController extends Controller
 {
+    use RecibeArchivo;
+
     public function __construct(private readonly ArchivosServicio $servicio) {}
 
     public function store(Request $peticion): JsonResponse
@@ -37,18 +39,5 @@ class ArchivoController extends Controller
             'Cross-Origin-Resource-Policy' => 'cross-origin',
             'X-Content-Type-Options' => 'nosniff',
         ]);
-    }
-
-    /** Un solo archivo en el campo "archivo" (como multer.single); si no hay ninguno, null. */
-    private function archivoRecibido(Request $peticion): ?\Illuminate\Http\UploadedFile
-    {
-        $recibidos = $peticion->allFiles();
-        foreach ($recibidos as $campo => $valor) {
-            if ($campo !== 'archivo' || is_array($valor)) {
-                throw ErrorApp::validacion('El archivo enviado no es válido.', ['motivo' => 'LIMIT_UNEXPECTED_FILE'], 'ARCHIVO_INVALIDO');
-            }
-        }
-
-        return $recibidos['archivo'] ?? null;
     }
 }

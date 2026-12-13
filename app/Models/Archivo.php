@@ -37,4 +37,10 @@ class Archivo extends Model
             }
         });
     }
+
+    /** Ruta pública de descarga. */
+    public function url(): string
+    {
+        return "/api/v1/archivos/{$this->id}";
+    }
 }

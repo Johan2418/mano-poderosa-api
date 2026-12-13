@@ -18,7 +18,7 @@ class ArchivoResource extends JsonResource
             'tamano' => $this->tamano,
             'nombreOriginal' => $this->nombre_original,
             'publico' => $this->publico,
-            'url' => "/api/v1/archivos/{$this->id}",
+            'url' => $this->resource->url(),
             'creadoEn' => Fecha::iso($this->creado_en),
         ];
     }
