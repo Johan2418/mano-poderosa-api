@@ -1,18 +1,8 @@
 {
   "info": {
-    "name": "Mano Dura API v1",
-    "description": "Los 36 endpoints de la API. Completar baseUrl (sin /api/v1), correo y clave en las variables de la colección y ejecutar \"Iniciar sesión\": el token se guarda solo. No compartir ni subir la colección con credenciales.",
+    "name": "Mano Poderosa API v1",
+    "description": "Los 36 endpoints de la API en un recorrido completo, con comprobaciones en cada petición.\n\nAntes de empezar: completar baseUrl (sin /api/v1), adminCorreo y adminClave en un entorno (environment) de Postman, no en la colección. La cuenta de cliente se registra sola con datos ficticios y una clave al azar. Ejecutar las carpetas en orden: cada petición guarda los ids que usan las siguientes.\n\nPara las subidas, el directorio de trabajo de Postman debe ser docs/postman. No compartir ni subir la colección con credenciales o tokens.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-  },
-  "auth": {
-    "type": "bearer",
-    "bearer": [
-      {
-        "key": "token",
-        "value": "{{token}}",
-        "type": "string"
-      }
-    ]
   },
   "variable": [
     {
@@ -21,23 +11,58 @@
       "type": "string"
     },
     {
-      "key": "token",
+      "key": "adminCorreo",
       "value": "",
       "type": "string"
     },
     {
-      "key": "correo",
+      "key": "adminClave",
       "value": "",
       "type": "string"
     },
     {
-      "key": "clave",
+      "key": "tokenAdmin",
       "value": "",
       "type": "string"
     },
     {
-      "key": "telefono",
-      "value": "0990000000",
+      "key": "clienteCorreo",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clienteClave",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clienteTelefono",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenCliente",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "codigoBarras",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "claveIdempotencia",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "codigoRetiro",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mostradorTelefono",
+      "value": "",
       "type": "string"
     },
     {
@@ -48,11 +73,6 @@
     {
       "key": "reservaId",
       "value": "1",
-      "type": "string"
-    },
-    {
-      "key": "codigoRetiro",
-      "value": "",
       "type": "string"
     },
     {
@@ -69,6 +89,11 @@
       "key": "archivoId",
       "value": "1",
       "type": "string"
+    },
+    {
+      "key": "codigoErrado",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -77,6 +102,18 @@
       "item": [
         {
           "name": "Estado del servicio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('La base responde', () => pm.expect(pm.response.json().baseDatos).to.eql('ok'));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -98,8 +135,7 @@
               "type": "noauth"
             },
             "description": "Público. 200 si la base responde; 503 si no."
-          },
-          "response": []
+          }
         }
       ]
     },
@@ -108,11 +144,41 @@
       "item": [
         {
           "name": "Registro de cliente",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const numero = () => String(Math.floor(Math.random() * 1e7)).padStart(7, '0');",
+                  "pm.collectionVariables.set('clienteCorreo', 'postman-' + Date.now() + '@example.com');",
+                  "pm.collectionVariables.set('clienteClave', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('clienteTelefono', '099' + numero());",
+                  "pm.collectionVariables.set('mostradorTelefono', '098' + numero());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('tokenCliente', pm.response.json().token);",
+                  "pm.test('El rol es cliente', () => pm.expect(pm.response.json().usuario.rol).to.eql('cliente'));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -133,38 +199,40 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Cliente de ejemplo\",\n  \"correo\": \"{{correo}}\",\n  \"clave\": \"{{clave}}\",\n  \"telefono\": \"{{telefono}}\"\n}",
+              "raw": "{\n  \"nombre\": \"Cliente de ejemplo\",\n  \"correo\": \"{{clienteCorreo}}\",\n  \"clave\": \"{{clienteClave}}\",\n  \"telefono\": \"{{clienteTelefono}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Público. Crea un usuario cliente y guarda su token. Completar antes las variables correo, clave y telefono."
-          },
-          "response": [],
+            "description": "Público. Registra un cliente ficticio y guarda tokenCliente. Los datos se generan en cada envío."
+          }
+        },
+        {
+          "name": "Iniciar sesión (administrador)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Guarda el token para el resto de las peticiones.",
-                  "if (pm.response.code === 200 || pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('token', pm.response.json().token);",
-                  "}"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenAdmin', pm.response.json().token);",
+                  "pm.test('El rol es admin', () => pm.expect(pm.response.json().usuario.rol).to.eql('admin'));"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Iniciar sesión",
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -185,33 +253,83 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"clave\": \"{{clave}}\"\n}",
+              "raw": "{\n  \"correo\": \"{{adminCorreo}}\",\n  \"clave\": \"{{adminClave}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Público. Guarda el token en la variable token. Para cambiar de rol, cambiar correo y clave y repetir."
-          },
-          "response": [],
+            "description": "Público. Usa adminCorreo y adminClave del entorno y guarda tokenAdmin."
+          }
+        },
+        {
+          "name": "Iniciar sesión con clave incorrecta",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Guarda el token para el resto de las peticiones.",
-                  "if (pm.response.code === 200 || pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('token', pm.response.json().token);",
-                  "}"
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código NO_AUTENTICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('NO_AUTENTICADO'));"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{clienteCorreo}}\",\n  \"clave\": \"incorrecta\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "El mensaje no revela si la cuenta existe."
+          }
         },
         {
           "name": "Usuario actual",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Es la cuenta registrada', () => pm.expect(pm.response.json().usuario.correo).to.eql(pm.variables.get('clienteCorreo')));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -232,9 +350,18 @@
                 "yo"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "description": "Autenticado."
-          },
-          "response": []
+          }
         }
       ]
     },
@@ -242,72 +369,42 @@
       "name": "Productos",
       "item": [
         {
-          "name": "Listar productos",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/productos",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "productos"
-              ],
-              "query": [
-                {
-                  "key": "incluirInactivos",
-                  "value": "true",
-                  "description": "Solo administrador",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Autenticado."
-          },
-          "response": []
-        },
-        {
-          "name": "Ver producto",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "productos",
-                "{{productoId}}"
-              ]
-            },
-            "description": "Autenticado."
-          },
-          "response": []
-        },
-        {
           "name": "Crear producto",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// EAN-13 del rango interno (29): no corresponde a ningún producto comercial.",
+                  "const base = '29' + String(Math.floor(Math.random() * 1e10)).padStart(10, '0');",
+                  "const suma = [...base].reduce((total, digito, i) => total + Number(digito) * (i % 2 ? 3 : 1), 0);",
+                  "pm.collectionVariables.set('codigoBarras', base + ((10 - (suma % 10)) % 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('productoId', pm.response.json().producto.id);",
+                  "pm.test('Conserva el código de barras', () => pm.expect(pm.response.json().producto.codigoBarras).to.eql(pm.variables.get('codigoBarras')));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -321,36 +418,207 @@
                 "productos"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Leche 1L\",\n  \"precio\": 1.05,\n  \"stock\": 3,\n  \"imagenUrl\": null,\n  \"latitud\": -0.18,\n  \"longitud\": -78.47,\n  \"precision\": 12\n}",
+              "raw": "{\n  \"nombre\": \"Leche de prueba 1L\",\n  \"precio\": 1.05,\n  \"stock\": 3,\n  \"codigoBarras\": \"{{codigoBarras}}\",\n  \"imagenUrl\": null,\n  \"latitud\": -0.18,\n  \"longitud\": -78.47,\n  \"precision\": 12\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Administrador. Guarda productoId."
-          },
-          "response": [],
+            "description": "Administrador. codigoBarras es opcional: texto de 8 a 14 dígitos. Guarda productoId."
+          }
+        },
+        {
+          "name": "Crear producto con un código repetido",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('productoId', pm.response.json().producto.id);",
-                  "}"
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código CODIGO_BARRAS_EN_USO', () => pm.expect(pm.response.json().error.codigo).to.eql('CODIGO_BARRAS_EN_USO'));"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Otro producto\",\n  \"precio\": 1,\n  \"codigoBarras\": \"{{codigoBarras}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "El código es único entre los productos activos."
+          }
         },
         {
-          "name": "Editar producto",
+          "name": "Crear producto sin permiso",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código PROHIBIDO', () => pm.expect(pm.response.json().error.codigo).to.eql('PROHIBIDO'));"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "PATCH",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"No permitido\",\n  \"precio\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Un cliente no administra el catálogo."
+          }
+        },
+        {
+          "name": "Listar productos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Incluye el producto creado', () => pm.expect(pm.response.json().productos.map((p) => p.id)).to.include(Number(pm.variables.get('productoId'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Autenticado."
+          }
+        },
+        {
+          "name": "Ver producto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
@@ -369,119 +637,33 @@
                 "{{productoId}}"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"precio\": 1.15,\n  \"activo\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
                 }
-              }
-            },
-            "description": "Administrador. No acepta stock."
-          },
-          "response": []
-        },
-        {
-          "name": "Desactivar producto",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "productos",
-                "{{productoId}}"
               ]
             },
-            "description": "Administrador. Baja lógica."
-          },
-          "response": []
-        },
-        {
-          "name": "Reponer stock",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/reposicion",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "productos",
-                "{{productoId}}",
-                "reposicion"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"cantidad\": 5,\n  \"nota\": \"Proveedor X\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Administrador."
-          },
-          "response": []
-        },
-        {
-          "name": "Conteo de stock",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/conteo",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "productos",
-                "{{productoId}}",
-                "conteo"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"stock\": 7\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Administrador."
-          },
-          "response": []
+            "description": "Autenticado."
+          }
         },
         {
           "name": "Subir imagen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Guarda la dirección de la imagen', () => pm.expect(pm.response.json().producto.imagenUrl).to.match(/^\\/api\\/v1\\/archivos\\/\\d+$/));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -503,23 +685,166 @@
                 "imagen"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "archivo",
                   "type": "file",
-                  "src": [],
+                  "src": "comprobante-ejemplo.png",
                   "description": "JPEG, PNG o WebP, hasta 5 MB"
                 }
               ]
             },
             "description": "Administrador."
-          },
-          "response": []
+          }
+        },
+        {
+          "name": "Reponer stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Suma al stock', () => pm.expect(pm.response.json().producto.stock).to.eql(8));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/reposicion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}",
+                "reposicion"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cantidad\": 5,\n  \"nota\": \"Proveedor X\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador."
+          }
+        },
+        {
+          "name": "Conteo de stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Reemplaza el stock', () => pm.expect(pm.response.json().producto.stock).to.eql(7));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}/conteo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}",
+                "conteo"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stock\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador."
+          }
         },
         {
           "name": "Movimientos de stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Registra alta, reposición y conteo', () => pm.expect(pm.response.json().movimientos.map((m) => m.motivo)).to.eql(['conteo', 'reposicion', 'alta']));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -541,9 +866,128 @@
                 "movimientos-stock"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "description": "Administrador."
-          },
-          "response": []
+          }
+        },
+        {
+          "name": "Desactivar producto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda inactivo', () => pm.expect(pm.response.json().producto.activo).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrador. Baja lógica."
+          }
+        },
+        {
+          "name": "Editar y reactivar producto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Cambia el precio y vuelve a estar activo', () => {",
+                  "    const { precio, activo } = pm.response.json().producto;",
+                  "    pm.expect([precio, activo]).to.eql([1.15, true]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio\": 1.15,\n  \"activo\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. No acepta stock. codigoBarras: null lo borra."
+          }
         }
       ]
     },
@@ -551,77 +995,41 @@
       "name": "Reservas",
       "item": [
         {
-          "name": "Listar reservas",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/reservas",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "reservas"
-              ],
-              "query": [
-                {
-                  "key": "estado",
-                  "value": "Pendiente",
-                  "disabled": true
-                },
-                {
-                  "key": "clienteId",
-                  "value": "{{clienteId}}",
-                  "description": "Solo administrador",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Autenticado. El cliente ve solo las suyas."
-          },
-          "response": []
-        },
-        {
-          "name": "Ver reserva",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "reservas",
-                "{{reservaId}}"
-              ]
-            },
-            "description": "Dueño o administrador."
-          },
-          "response": []
-        },
-        {
           "name": "Crear reserva",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('claveIdempotencia', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const { reserva } = pm.response.json();",
+                  "pm.collectionVariables.set('reservaId', reserva.id);",
+                  "pm.collectionVariables.set('codigoRetiro', reserva.codigo);",
+                  "pm.test('Queda Pendiente con su total', () => pm.expect([reserva.estado, reserva.total]).to.eql(['Pendiente', 2.3]));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -635,38 +1043,209 @@
                 "reservas"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 2\n    }\n  ],\n  \"nota\": \"Sin bolsa\",\n  \"horaRetiro\": null\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 2\n    }\n  ],\n  \"nota\": \"Sin bolsa\",\n  \"horaRetiro\": null,\n  \"claveIdempotencia\": \"{{claveIdempotencia}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Cliente. Guarda reservaId y codigoRetiro."
-          },
-          "response": [],
+            "description": "Cliente. claveIdempotencia es opcional: un UUID que permite repetir el envío sin duplicar. Guarda reservaId y codigoRetiro."
+          }
+        },
+        {
+          "name": "Repetir la reserva con la misma clave",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) {",
-                  "    const reserva = pm.response.json().reserva;",
-                  "    pm.collectionVariables.set('reservaId', reserva.id);",
-                  "    pm.collectionVariables.set('codigoRetiro', reserva.codigo);",
-                  "}"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Es la misma reserva', () => pm.expect(pm.response.json().reserva.id).to.eql(Number(pm.variables.get('reservaId'))));"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 2\n    }\n  ],\n  \"claveIdempotencia\": \"{{claveIdempotencia}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Responde 200 con la reserva original, sin apartar stock otra vez."
+          }
         },
         {
-          "name": "Editar reserva",
+          "name": "Crear reserva sin stock suficiente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código STOCK_INSUFICIENTE', () => pm.expect(pm.response.json().error.codigo).to.eql('STOCK_INSUFICIENTE'));",
+                  "pm.test('La reserva repetida descontó una sola vez', () => pm.expect(pm.response.json().error.detalles.disponible).to.eql(5));"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "PUT",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 999\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Todo o nada: no se aparta ningún producto. El disponible (5) confirma que la repetición no descontó stock."
+          }
+        },
+        {
+          "name": "Listar reservas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Hay una sola reserva', () => pm.expect(pm.response.json().reservas).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Autenticado. El cliente ve solo las suyas."
+          }
+        },
+        {
+          "name": "Ver reserva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El administrador no recibe el código de retiro', () => pm.expect(pm.response.json().reserva).to.not.have.property('codigo'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
@@ -685,9 +1264,70 @@
                 "{{reservaId}}"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Dueño o administrador."
+          }
+        },
+        {
+          "name": "Editar reserva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Actualiza el total', () => pm.expect(pm.response.json().reserva.total).to.eql(4.6));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas",
+                "{{reservaId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 1\n    }\n  ],\n  \"nota\": \"Con bolsa\"\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 4\n    }\n  ],\n  \"nota\": \"Con bolsa\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -695,16 +1335,30 @@
               }
             },
             "description": "Cliente dueño, solo en estado Pendiente."
-          },
-          "response": []
+          }
         },
         {
-          "name": "Avanzar reserva",
+          "name": "Avanzar a En preparación",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -721,6 +1375,16 @@
                 "avanzar"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
               "raw": "{\n  \"estado\": \"En preparación\"\n}",
@@ -730,12 +1394,274 @@
                 }
               }
             },
-            "description": "Administrador. El cuerpo es opcional; para el segundo paso usar \"Lista para retirar\"."
-          },
-          "response": []
+            "description": "Administrador. El cuerpo es opcional: confirma el destino esperado."
+          }
+        },
+        {
+          "name": "Avanzar a Lista para retirar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Está lista', () => pm.expect(pm.response.json().reserva.estado).to.eql('Lista para retirar'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}/avanzar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas",
+                "{{reservaId}}",
+                "avanzar"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"Lista para retirar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. Avisa al cliente."
+          }
+        },
+        {
+          "name": "Entregar con un código incorrecto",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('codigoErrado', pm.variables.get('codigoRetiro') === '0000' ? '1111' : '0000');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código CODIGO_INCORRECTO', () => pm.expect(pm.response.json().error.codigo).to.eql('CODIGO_INCORRECTO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}/entregar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas",
+                "{{reservaId}}",
+                "entregar"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"{{codigoErrado}}\",\n  \"formaPago\": \"efectivo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "El código lo tiene solo el cliente."
+          }
+        },
+        {
+          "name": "Entregar reserva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda Entregada', () => pm.expect(pm.response.json().reserva.estado).to.eql('Entregada'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}/entregar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas",
+                "{{reservaId}}",
+                "entregar"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"{{codigoRetiro}}\",\n  \"formaPago\": \"parcial\",\n  \"montoPagado\": 1.6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. formaPago: efectivo, transferencia, credito o parcial (con montoPagado)."
+          }
+        },
+        {
+          "name": "Crear otra reserva para cancelar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('reservaId', pm.response.json().reserva.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reservas"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productoId\": {{productoId}},\n      \"cantidad\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cliente. Sin claveIdempotencia, cada envío crea una reserva."
+          }
         },
         {
           "name": "Cancelar reserva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda Cancelada', () => pm.expect(pm.response.json().reserva.estado).to.eql('Cancelada'));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -757,45 +1683,18 @@
                 "cancelar"
               ]
             },
-            "description": "Cliente dueño o administrador."
-          },
-          "response": []
-        },
-        {
-          "name": "Entregar reserva",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/reservas/{{reservaId}}/entregar",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "reservas",
-                "{{reservaId}}",
-                "entregar"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"codigo\": \"{{codigoRetiro}}\",\n  \"formaPago\": \"efectivo\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Administrador. formaPago: efectivo, transferencia, credito o parcial (con montoPagado)."
-          },
-          "response": []
+            "description": "Cliente dueño o administrador. Devuelve el stock."
+          }
         }
       ]
     },
@@ -804,6 +1703,18 @@
       "item": [
         {
           "name": "Mi cuenta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Debe lo que no pagó al retirar', () => pm.expect(pm.response.json().deuda).to.eql(3));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -823,9 +1734,18 @@
                 "cuenta"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "description": "Cliente."
-          },
-          "response": []
+          }
         }
       ]
     },
@@ -833,46 +1753,29 @@
       "name": "Clientes",
       "item": [
         {
-          "name": "Listar clientes",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/clientes",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "clientes"
-              ],
-              "query": [
-                {
-                  "key": "busqueda",
-                  "value": "ana",
-                  "description": "Nombre o teléfono",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Administrador."
-          },
-          "response": []
-        },
-        {
           "name": "Crear cliente de mostrador",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('clienteId', pm.response.json().cliente.id);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -886,9 +1789,19 @@
                 "clientes"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Don Pepe\",\n  \"telefono\": \"099 555 1234\",\n  \"limiteCredito\": 30\n}",
+              "raw": "{\n  \"nombre\": \"Don Pepe (prueba)\",\n  \"telefono\": \"{{mostradorTelefono}}\",\n  \"limiteCredito\": 30\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -896,24 +1809,207 @@
               }
             },
             "description": "Administrador. Guarda clienteId."
-          },
-          "response": [],
+          }
+        },
+        {
+          "name": "Registrar cargo",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('clienteId', pm.response.json().cliente.id);",
-                  "}"
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/cargos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clientes",
+                "{{clienteId}}",
+                "cargos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"monto\": 4,\n  \"descripcion\": \"Pan y leche\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador."
+          }
+        },
+        {
+          "name": "Registrar ajuste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/ajustes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clientes",
+                "{{clienteId}}",
+                "ajustes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"monto\": -1.5,\n  \"descripcion\": \"Error de cobro\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. Con signo: positivo sube la deuda."
+          }
+        },
+        {
+          "name": "Cambiar límite de crédito",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Guarda el límite', () => pm.expect(pm.response.json().cliente.limiteCredito).to.eql(80));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/limite-credito",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clientes",
+                "{{clienteId}}",
+                "limite-credito"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"limiteCredito\": 80\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. null vuelve al valor por defecto."
+          }
         },
         {
           "name": "Ver cliente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('La deuda es la suma de sus movimientos', () => {",
+                  "    const { deuda, movimientos } = pm.response.json().cliente;",
+                  "    pm.expect(deuda).to.eql(2.5);",
+                  "    pm.expect(movimientos.reduce((suma, m) => suma + m.efecto, 0)).to.eql(deuda);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -934,86 +2030,35 @@
                 "{{clienteId}}"
               ]
             },
-            "description": "Administrador."
-          },
-          "response": []
-        },
-        {
-          "name": "Cambiar límite de crédito",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/limite-credito",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "clientes",
-                "{{clienteId}}",
-                "limite-credito"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"limiteCredito\": 80\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
                 }
-              }
-            },
-            "description": "Administrador. null vuelve al valor por defecto."
-          },
-          "response": []
-        },
-        {
-          "name": "Registrar cargo",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/cargos",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "clientes",
-                "{{clienteId}}",
-                "cargos"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"monto\": 4,\n  \"descripcion\": \"Pan y leche\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             },
             "description": "Administrador."
-          },
-          "response": []
+          }
         },
         {
-          "name": "Registrar ajuste",
+          "name": "Listar clientes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Incluye el cliente creado', () => pm.expect(pm.response.json().clientes.map((c) => c.id)).to.include(Number(pm.variables.get('clienteId'))));"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
@@ -1021,30 +2066,28 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/clientes/{{clienteId}}/ajustes",
+              "raw": "{{baseUrl}}/api/v1/clientes",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "clientes",
-                "{{clienteId}}",
-                "ajustes"
+                "clientes"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"monto\": -1.5,\n  \"descripcion\": \"Error de cobro\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
                 }
-              }
+              ]
             },
-            "description": "Administrador. Con signo: positivo sube la deuda."
-          },
-          "response": []
+            "description": "Administrador."
+          }
         }
       ]
     },
@@ -1053,6 +2096,19 @@
       "item": [
         {
           "name": "Subir comprobante",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('pagoId', pm.response.json().pago.id);",
+                  "pm.test('Queda por aprobar', () => pm.expect(pm.response.json().pago.estado).to.eql('por_aprobar'));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -1072,18 +2128,28 @@
                 "pagos"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "archivo",
                   "type": "file",
-                  "src": [],
+                  "src": "comprobante-ejemplo.png",
                   "description": "JPEG, PNG, WebP o PDF, hasta 5 MB"
                 },
                 {
                   "key": "monto",
-                  "value": "10.30",
+                  "value": "3.00",
                   "type": "text"
                 },
                 {
@@ -1094,88 +2160,22 @@
               ]
             },
             "description": "Cliente. Guarda pagoId."
-          },
-          "response": [],
+          }
+        },
+        {
+          "name": "Aprobar pago",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('pagoId', pm.response.json().pago.id);",
-                  "}"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda aprobado', () => pm.expect(pm.response.json().pago.estado).to.eql('aprobado'));"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Listar pagos",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/pagos",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "pagos"
-              ],
-              "query": [
-                {
-                  "key": "estado",
-                  "value": "por_aprobar",
-                  "disabled": true
-                },
-                {
-                  "key": "clienteId",
-                  "value": "{{clienteId}}",
-                  "description": "Solo administrador",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Autenticado."
-          },
-          "response": []
-        },
-        {
-          "name": "Ver pago",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/pagos/{{pagoId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "pagos",
-                "{{pagoId}}"
-              ]
-            },
-            "description": "Dueño o administrador."
-          },
-          "response": []
-        },
-        {
-          "name": "Aprobar pago",
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -1197,17 +2197,104 @@
                 "aprobar"
               ]
             },
-            "description": "Administrador."
-          },
-          "response": []
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrador. Baja la deuda."
+          }
         },
         {
-          "name": "Rechazar pago",
+          "name": "Subir otro comprobante",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('pagoId', pm.response.json().pago.id);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pagos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "archivo",
+                  "type": "file",
+                  "src": "comprobante-ejemplo.png",
+                  "description": "JPEG, PNG, WebP o PDF, hasta 5 MB"
+                },
+                {
+                  "key": "monto",
+                  "value": "1.00",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Cliente. Guarda pagoId."
+          }
+        },
+        {
+          "name": "Rechazar pago",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Queda rechazado', () => pm.expect(pm.response.json().pago.estado).to.eql('rechazado'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -1224,6 +2311,16 @@
                 "rechazar"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
               "raw": "{\n  \"motivo\": \"La captura no es legible\"\n}",
@@ -1234,8 +2331,100 @@
               }
             },
             "description": "Administrador."
-          },
-          "response": []
+          }
+        },
+        {
+          "name": "Ver pago",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('El cliente ve el motivo', () => pm.expect(pm.response.json().pago.motivoRechazo).to.eql('La captura no es legible'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pagos/{{pagoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "{{pagoId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Dueño o administrador."
+          }
+        },
+        {
+          "name": "Listar pagos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Hay dos comprobantes', () => pm.expect(pm.response.json().pagos).to.have.lengthOf(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pagos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Autenticado."
+          }
         }
       ]
     },
@@ -1244,6 +2433,18 @@
       "item": [
         {
           "name": "Subir archivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('archivoId', pm.response.json().archivo.id);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -1263,36 +2464,44 @@
                 "archivos"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "archivo",
                   "type": "file",
-                  "src": [],
+                  "src": "comprobante-ejemplo.png",
                   "description": "JPEG, PNG, WebP o PDF, hasta 5 MB"
                 }
               ]
             },
             "description": "Autenticado. Queda privado. Guarda archivoId."
-          },
-          "response": [],
+          }
+        },
+        {
+          "name": "Descargar archivo",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('archivoId', pm.response.json().archivo.id);",
-                  "}"
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Es la imagen subida', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('image/png'));"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Descargar archivo",
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -1313,9 +2522,58 @@
                 "{{archivoId}}"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "description": "Público si el archivo es público; si no, dueño o administrador."
-          },
-          "response": []
+          }
+        },
+        {
+          "name": "Descargar archivo privado sin sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Código NO_ENCONTRADO', () => pm.expect(pm.response.json().error.codigo).to.eql('NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/archivos/{{archivoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "archivos",
+                "{{archivoId}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "No revela que el archivo existe."
+          }
         }
       ]
     },
@@ -1324,11 +2582,26 @@
       "item": [
         {
           "name": "Registrar token push",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -1343,6 +2616,16 @@
                 "push-tokens"
               ]
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
               "raw": "{\n  \"token\": \"ExponentPushToken[ejemplo]\",\n  \"plataforma\": \"android\"\n}",
@@ -1352,17 +2635,31 @@
                 }
               }
             },
-            "description": "Autenticado."
-          },
-          "response": []
+            "description": "Autenticado. El token es de ejemplo."
+          }
         },
         {
           "name": "Quitar token push",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "DELETE",
             "header": [
               {
                 "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
                 "value": "application/json"
               }
             ],
@@ -1375,6 +2672,16 @@
                 "api",
                 "v1",
                 "push-tokens"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
               ]
             },
             "body": {
@@ -1387,8 +2694,58 @@
               }
             },
             "description": "Autenticado. Al cerrar sesión."
-          },
-          "response": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Limpieza",
+      "item": [
+        {
+          "name": "Retirar el producto de prueba",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos/{{productoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "{{productoId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrador. Saca del catálogo el producto creado en este recorrido."
+          }
         }
       ]
     }

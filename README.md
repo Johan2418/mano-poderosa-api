@@ -1,10 +1,11 @@
-# Mano Dura — Backend Laravel (API v1)
+# Mano Poderosa — Backend Laravel (API v1)
 
-API REST de la app móvil **Mano Dura**: tienda de barrio con reservas para retirar en el local y crédito "fiado". Reemplaza al backend Node con el mismo contrato HTTP.
+API REST de la app móvil **Mano Poderosa**: tienda de barrio con reservas para retirar en el local y crédito "fiado". Reemplaza al backend Node con el mismo contrato HTTP. Los nombres técnicos (servicio, base de datos, repositorio) conservan `mano-dura`.
 
 - **Stack:** PHP 8.4, Laravel 13, Sanctum (tokens), PostgreSQL. Los archivos se guardan en la base.
 - **Endpoints:** [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
-- **Postman:** [`docs/postman/ManoDura.postman_collection.json`](docs/postman/ManoDura.postman_collection.json).
+- **Postman:** [`docs/postman/ManoDura.postman_collection.json`](docs/postman/ManoDura.postman_collection.json), un recorrido completo con comprobaciones ([cómo ejecutarlo](#postman-y-newman)).
+- **Evidencia:** [`docs/evidencias/`](docs/evidencias/newman-resumen.md).
 
 > **Cuentas existentes:** este backend usa una base nueva. Los usuarios del backend Node **deben registrarse otra vez**, y las sesiones abiertas dejan de valer. Reservas, deudas y pagos anteriores no se trasladan.
 
@@ -13,11 +14,14 @@ API REST de la app móvil **Mano Dura**: tienda de barrio con reservas para reti
 Requisitos: PHP 8.4 con `pdo_pgsql`, `mbstring`, `openssl`, `curl` y `fileinfo`; Composer 2; PostgreSQL 17 (u otra versión con soporte).
 
 ```bash
+git clone <url-del-repositorio> mano-dura-backend
+cd mano-dura-backend
 composer install
 createdb manodura             # base de desarrollo; el mismo nombre va en DB_DATABASE
-cp .env.example .env          # completar DB_* y ADMIN_CLAVE
+cp .env.example .env          # completar DB_* (conexión), ADMIN_CLAVE y DEMO_CLAVE
 php artisan key:generate
 php artisan migrate --seed    # tablas, administrador y 5 productos iniciales
+php artisan db:seed --class=DemoSeeder   # opcional: datos de demostración
 php artisan serve             # http://localhost:8000
 php artisan schedule:work     # opcional, en otra terminal: vence reservas cada 5 minutos
 ```
@@ -25,6 +29,25 @@ php artisan schedule:work     # opcional, en otra terminal: vence reservas cada 
 Comprobar: `curl http://localhost:8000/salud` → `{"estado":"ok","baseDatos":"ok",…}`.
 
 Para subir archivos de hasta 5 MB, el `php.ini` local necesita `upload_max_filesize = 6M` y `post_max_size = 8M`.
+
+### Datos de demostración
+
+`php artisan db:seed --class=DemoSeeder` deja la tienda lista para mostrarla. Requiere `DEMO_CLAVE` (mínimo 8 caracteres), que será la clave de las cuentas que crea.
+
+| Cuenta | Qué muestra |
+|---|---|
+| Administrador | El que ya exista (`ADMIN_CORREO`). Si no hay ninguno, crea `admin.demo@example.com`. |
+| `maria.demo@example.com` | Debe $36.70 de un límite de $40; un comprobante por aprobar y una solicitud Pendiente. |
+| `jose.demo@example.com` | Compras pagadas en efectivo y por transferencia, un comprobante rechazado y otro aprobado; una solicitud En preparación y otra Pendiente. |
+| `rosa.demo@example.com` | Una solicitud Lista para retirar, una Cancelada y una Vencida. |
+| Don Luis | Cliente de mostrador, sin cuenta, con una compra fiada. |
+
+Agrega 15 productos con imagen y código de barras (uno agotado). Personas, teléfonos y comprobantes son ficticios, y los códigos son del rango interno `20`: no corresponden a productos reales.
+
+- Todo se crea con los servicios de la aplicación, así que el stock y la deuda cuadran con sus movimientos. No envía avisos push.
+- Repetirlo no duplica ni cambia nada. Para volver al punto de partida hay que usar una base nueva, o `php artisan migrate:fresh --seed`, que **borra todos los datos**.
+- Las solicitudes activas vencen unos 8 días después de sembrar: conviene hacerlo pocos días antes de la presentación.
+- En la base publicada los movimientos no se pueden borrar: es mejor usar una base solo para la demostración.
 
 ### Pruebas
 
@@ -34,6 +57,21 @@ Las pruebas usan PostgreSQL real, en una base aparte que se vacía en cada ejecu
 createdb manodura_test
 php artisan test
 ```
+
+### Postman y Newman
+
+La colección registra un cliente ficticio y recorre los 36 endpoints, incluidos varios errores esperados. Solo necesita las credenciales del administrador, que se leen de variables y no se guardan en el archivo. Crea datos: usar una base de desarrollo.
+
+```bash
+# Con el servidor en marcha y Node.js instalado
+npx newman@6 run docs/postman/ManoDura.postman_collection.json --working-dir docs/postman \
+  --env-var baseUrl=http://localhost:8000 \
+  --env-var "adminCorreo=$ADMIN_CORREO" --env-var "adminClave=$ADMIN_CLAVE"
+```
+
+En Postman: importar la colección, crear un entorno con `baseUrl`, `adminCorreo` y `adminClave`, y ejecutar las carpetas en orden. Cada ejecución consume 3 de los 20 intentos de registro y login cada 15 minutos.
+
+No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: incluyen los tokens y las claves.
 
 ## Estructura
 
@@ -55,7 +93,8 @@ php artisan test
 | `CACHE_STORE` | No | `database` | Límite de intentos y bloqueo del programador; usa tablas de las migraciones. |
 | `SESSION_DRIVER`, `QUEUE_CONNECTION` | No | `array`, `sync` | La API no usa sesiones ni colas. |
 | `PORT` | No | `10000` | Puerto de Apache en el contenedor. Render lo define. |
-| `SEMBRAR_DEMO` | No | `false` | Crea clientes demo con una clave conocida. En producción el arranque falla si está en `true`. |
+| `DEMO_CLAVE` | Para `DemoSeeder` | — | Clave de las cuentas de demostración, mínimo 8 caracteres. |
+| `SEMBRAR_DEMO` | No | `false` | Crea dos clientes demo básicos con una clave conocida. En producción el arranque falla si está en `true`. |
 | `RESERVA_HORAS_VENCIMIENTO` | No | `24` | Plazo para retirar. |
 | `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
 | `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
@@ -77,12 +116,19 @@ Al iniciar, el contenedor comprueba las variables, migra, siembra lo que falte y
 
 ### Prueba de concurrencia
 
-Comprueba que cinco reservas simultáneas de un producto con stock 1 den un `201`, cuatro `409` y stock final 0. Usar una base de pruebas: deja registradas cinco cuentas `prueba-…@example.com`.
+Con peticiones simultáneas, comprueba dos casos:
+
+1. Cinco clientes reservan la última unidad: un `201`, cuatro `409` y stock final 0.
+2. Un cliente envía cinco veces la misma reserva con la misma `claveIdempotencia`: un `201`, cuatro `200` con la misma reserva, y el stock se descuenta una sola vez.
+
+Usar una base de pruebas: deja registradas seis cuentas `prueba-…@example.com`.
 
 ```bash
 URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
   php scripts/prueba-concurrencia.php
 ```
+
+`php artisan serve` atiende de a una petición. Sin Docker, iniciar cinco servidores en otros puertos (`php artisan serve --port=8001`, `8002`…) y separarlos con comas: `URL_BASE=http://localhost:8001,http://localhost:8002,…`.
 
 ## Publicación (Neon y Render)
 

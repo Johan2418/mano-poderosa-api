@@ -1,4 +1,4 @@
-# Mano Dura — Referencia de la API v1
+# Mano Poderosa — Referencia de la API v1
 
 Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Content-Type: application/json`) excepto las subidas de archivos (`multipart/form-data`, campo `archivo`).
 
@@ -14,7 +14,7 @@ Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Conten
 
 ### Diferencias con el backend Node
 
-Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Solo cambia lo siguiente:
+Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Este backend agrega `codigoBarras` en los productos y `claveIdempotencia` al crear reservas, ambos opcionales: una app que no los envía sigue funcionando. Además cambia lo siguiente:
 
 | Caso | Este backend |
 |---|---|
@@ -43,7 +43,7 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 | 401 | `NO_AUTENTICADO` | Falta token, token inválido/expirado o credenciales incorrectas. |
 | 403 | `PROHIBIDO` | El rol no permite la acción. |
 | 404 | `NO_ENCONTRADO`, `RUTA_NO_ENCONTRADA` | No existe o no es tuyo. |
-| 409 | `STOCK_INSUFICIENTE`, `PRODUCTO_NO_DISPONIBLE`, `TRANSICION_INVALIDA`, `RESERVA_NO_EDITABLE`, `CODIGO_INCORRECTO`, `LIMITE_CREDITO_SUPERADO`, `PAGO_YA_REVISADO`, `CORREO_EN_USO`, `TELEFONO_EN_USO`, `CODIGO_NO_DISPONIBLE`, `CONFLICTO` | Regla de negocio. |
+| 409 | `STOCK_INSUFICIENTE`, `PRODUCTO_NO_DISPONIBLE`, `TRANSICION_INVALIDA`, `RESERVA_NO_EDITABLE`, `CODIGO_INCORRECTO`, `LIMITE_CREDITO_SUPERADO`, `PAGO_YA_REVISADO`, `CORREO_EN_USO`, `TELEFONO_EN_USO`, `CODIGO_BARRAS_EN_USO`, `CODIGO_NO_DISPONIBLE`, `CONFLICTO` | Regla de negocio. |
 | 413 | `ARCHIVO_DEMASIADO_GRANDE`, `CUERPO_DEMASIADO_GRANDE` | Archivo > 5 MB o JSON > 100 KB. |
 | 429 | `DEMASIADOS_INTENTOS` | Límite de login/registro (por IP, 15 min). |
 | 500 | `ERROR_INTERNO` | Error inesperado (sin detalles en producción). |
@@ -58,10 +58,12 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 
 **Producto**
 ```json
-{ "id": 1, "nombre": "Agua mineral 1L", "precio": 1.2, "stock": 10, "imagenUrl": "/api/v1/archivos/7",
+{ "id": 1, "nombre": "Agua mineral 1L", "codigoBarras": "2000000000015", "precio": 1.2, "stock": 10, "imagenUrl": "/api/v1/archivos/7",
   "latitud": -0.18, "longitud": -78.47, "precision": 12, "activo": true,
   "creadoEn": "2026-12-10T21:38:42.261Z", "actualizadoEn": "2026-12-10T21:38:42.261Z" }
 ```
+`codigoBarras` es un **texto** de 8 a 14 dígitos (conserva los ceros a la izquierda) o `null`. Es único entre los productos activos: uno dado de baja deja libre su código.
+
 `imagenUrl` es relativa al servidor (anteponer el dominio) o la URL externa que haya guardado el administrador.
 
 **Reserva**
@@ -142,14 +144,14 @@ Clientes: solo activos. Administrador: activos, o todos con `?incluirInactivos=t
 
 ### `POST /productos` — admin
 ```json
-{ "nombre": "Leche 1L", "precio": 1.05, "stock": 3, "imagenUrl": null, "latitud": -0.18, "longitud": -78.47, "precision": 12 }
+{ "nombre": "Leche 1L", "precio": 1.05, "stock": 3, "codigoBarras": "2000000000022", "imagenUrl": null, "latitud": -0.18, "longitud": -78.47, "precision": 12 }
 ```
-`precio` > 0; `stock` entero ≥ 0 (por defecto 0). Registra movimiento de stock `alta`.
-`201 { "producto": Producto }` · Errores: 400, 403.
+`precio` > 0; `stock` entero ≥ 0 (por defecto 0); `codigoBarras` opcional, siempre como texto (un número JSON es 400). Registra movimiento de stock `alta`.
+`201 { "producto": Producto }` · Errores: 400, 403, 409 `CODIGO_BARRAS_EN_USO` ("Ya existe un producto con ese código de barras.").
 
 ### `PATCH /productos/:id` — admin
-Cualquier subconjunto de `nombre`, `precio`, `imagenUrl`, `latitud`, `longitud`, `precision`, `activo`. **No acepta `stock`** (usar reposición o conteo) → 400.
-`200 { "producto": Producto }` · Errores: 400, 403, 404.
+Cualquier subconjunto de `nombre`, `precio`, `codigoBarras` (`null` o `""` lo borra), `imagenUrl`, `latitud`, `longitud`, `precision`, `activo`. **No acepta `stock`** (usar reposición o conteo) → 400.
+`200 { "producto": Producto }` · Errores: 400, 403, 404, 409 `CODIGO_BARRAS_EN_USO` (también al reactivar un producto cuyo código ya usa otro).
 
 ### `DELETE /productos/:id` — admin
 Baja lógica (`activo = false`); las reservas existentes no cambian. Reactivar con `PATCH { "activo": true }`.
@@ -193,16 +195,21 @@ Cliente: solo las suyas. Administrador: todas. Filtros: `?estado=Pendiente` (nom
 ### `POST /reservas` — cliente
 ```json
 { "items": [ { "productoId": 1, "cantidad": 2 }, { "productoId": 3, "cantidad": 1 } ],
-  "nota": "Sin bolsa", "horaRetiro": "2026-12-11T18:00:00Z" }
+  "nota": "Sin bolsa", "horaRetiro": "2026-12-11T18:00:00Z",
+  "claveIdempotencia": "3f0c8a52-6f0e-4d0b-9a35-0c1d2e3f4a5b" }
 ```
 - 1–50 ítems; `cantidad` entera 1–1000; productos repetidos se suman.
 - `horaRetiro` opcional (ISO con zona); no puede estar en el pasado. `venceEn = (horaRetiro ?? ahora) + RESERVA_HORAS_VENCIMIENTO`.
 - Todo o nada: descuenta (aparta) stock, copia nombre y precio, genera `codigo` de 4 dígitos. Push "Nuevo pedido" a los administradores.
+- `claveIdempotencia` opcional (UUID): permite repetir el envío sin duplicar la reserva, por ejemplo si se perdió la respuesta. Es única por cliente.
+  - Si la clave ya se usó, responde **`200`** con la reserva original **en su estado actual**, sin apartar stock ni avisar otra vez. Vale aunque el stock se haya agotado, la deuda supere el límite o la hora de retiro haya pasado.
+  - El cuerpo debe seguir siendo válido, pero su contenido no se compara: con datos distintos también devuelve la original. Para otro pedido, generar otra clave.
+  - Un intento rechazado (4xx) no gasta la clave: se puede corregir y reenviar con la misma.
 
-`201 { "reserva": Reserva }` · Errores: 400 (`VALIDACION`, `HORA_RETIRO_INVALIDA`), 403 (admin), 404 (producto inexistente), 409 `STOCK_INSUFICIENTE` (`detalles: { productoId, disponible, solicitado }`), 409 `PRODUCTO_NO_DISPONIBLE` (inactivo), 409 `LIMITE_CREDITO_SUPERADO` (`detalles: { deuda, limiteCredito }`).
+`201 { "reserva": Reserva }`, o `200` si la clave ya se había usado · Errores: 400 (`VALIDACION`, `HORA_RETIRO_INVALIDA`), 403 (admin), 404 (producto inexistente), 409 `STOCK_INSUFICIENTE` (`detalles: { productoId, disponible, solicitado }`), 409 `PRODUCTO_NO_DISPONIBLE` (inactivo), 409 `LIMITE_CREDITO_SUPERADO` (`detalles: { deuda, limiteCredito }`).
 
 ### `PUT /reservas/:id` — cliente dueño, solo `Pendiente`
-Mismo cuerpo que crear. Reemplaza los ítems: el stock se ajusta por la diferencia; los productos que ya estaban conservan el nombre/precio copiados. `nota`/`horaRetiro` omitidos se conservan (`null` los borra).
+Mismo cuerpo que crear, sin `claveIdempotencia` (se ignora). Reemplaza los ítems: el stock se ajusta por la diferencia; los productos que ya estaban conservan el nombre/precio copiados. `nota`/`horaRetiro` omitidos se conservan (`null` los borra).
 `200 { "reserva": Reserva }` · Errores: 400, 404, 409 `RESERVA_NO_EDITABLE`, 409 `STOCK_INSUFICIENTE`/`PRODUCTO_NO_DISPONIBLE` (no se cambia nada).
 
 ### `POST /reservas/:id/avanzar` — admin
