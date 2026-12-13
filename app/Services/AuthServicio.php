@@ -17,15 +17,19 @@ use Illuminate\Support\Facades\Hash;
  */
 class AuthServicio
 {
-    private static ?string $hashRelleno = null;
-
     /** @return array{token: string, usuario: Usuario} */
     public function iniciarSesion(string $correo, string $clave): array
     {
         $usuario = Usuario::where('correo', mb_strtolower($correo))->first();
-        // Con un correo inexistente se compara igual, para tardar lo mismo.
-        $valida = Hash::check($clave, $usuario?->clave_hash ?? self::hashRelleno());
-        if (! $usuario || ! $valida) {
+        // Una sola operación bcrypt por camino (mismo costo): con un correo inexistente
+        // se calcula un hash descartable para no revelar si la cuenta existe.
+        if ($usuario) {
+            $valida = Hash::check($clave, $usuario->clave_hash);
+        } else {
+            Hash::make($clave);
+            $valida = false;
+        }
+        if (! $valida) {
             throw ErrorApp::noAutenticado('Correo o clave incorrectos.');
         }
 
@@ -65,10 +69,5 @@ class AuthServicio
     private function emitirToken(Usuario $usuario): string
     {
         return $usuario->createToken('app')->plainTextToken;
-    }
-
-    private static function hashRelleno(): string
-    {
-        return self::$hashRelleno ??= Hash::make('relleno-no-usar');
     }
 }

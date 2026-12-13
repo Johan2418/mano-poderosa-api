@@ -9,8 +9,8 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'correo' => ['required', 'string'],
-            'clave' => ['required', 'string'],
+            'correo' => ['bail', 'required', 'string'],
+            'clave' => ['bail', 'required', 'string'],
         ];
     }
 

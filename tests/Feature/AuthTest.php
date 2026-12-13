@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\Cliente;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -235,6 +237,99 @@ class AuthTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('usuario.nombre', 'Marta')
             ->assertJsonPath('usuario.correo', 'marta@prueba.com');
+    }
+
+    // --- correcciones de revisión ---
+
+    /** Cuenta las operaciones bcrypt (make y check) que ocurren mientras corre $accion. */
+    private function contarOperacionesBcrypt(callable $accion): array
+    {
+        $contador = new class($this->app) extends HashManager
+        {
+            public array $llamadas = ['make' => 0, 'check' => 0];
+
+            public function make($value, array $options = [])
+            {
+                $this->llamadas['make']++;
+
+                return parent::make($value, $options);
+            }
+
+            public function check($value, $hashedValue, array $options = [])
+            {
+                $this->llamadas['check']++;
+
+                return parent::check($value, $hashedValue, $options);
+            }
+        };
+        $this->app->instance('hash', $contador);
+        Hash::clearResolvedInstance('hash');
+        $accion();
+
+        return $contador->llamadas;
+    }
+
+    public function test_login_hace_una_sola_operacion_bcrypt_exista_o_no_el_correo(): void
+    {
+        $this->usuarioConClave('ana@mitienda.com', '123456');
+
+        $inexistente = $this->contarOperacionesBcrypt(fn () => $this
+            ->postJson('/api/v1/auth/login', ['correo' => 'nadie@correo.com', 'clave' => '123456'])->assertUnauthorized());
+        $this->assertSame(['make' => 1, 'check' => 0], $inexistente);
+
+        $existente = $this->contarOperacionesBcrypt(fn () => $this
+            ->postJson('/api/v1/auth/login', ['correo' => 'ana@mitienda.com', 'clave' => 'mala'])->assertUnauthorized());
+        $this->assertSame(['make' => 0, 'check' => 1], $existente);
+    }
+
+    #[DataProvider('valoresNoTexto')]
+    public function test_registro_con_tipos_no_texto_devuelve_400(string $campo, mixed $valor): void
+    {
+        $this->postJson('/api/v1/auth/registro', [$campo => $valor] + self::REGISTRO)
+            ->assertStatus(400)
+            ->assertJsonPath('error.codigo', 'VALIDACION')
+            ->assertJsonFragment(['campo' => $campo]);
+    }
+
+    #[DataProvider('valoresNoTextoLogin')]
+    public function test_login_con_tipos_no_texto_devuelve_400(string $campo, mixed $valor): void
+    {
+        $this->postJson('/api/v1/auth/login', [$campo => $valor] + ['correo' => 'a@b.com', 'clave' => 'x'])
+            ->assertStatus(400)
+            ->assertJsonPath('error.codigo', 'VALIDACION');
+    }
+
+    public static function valoresNoTextoLogin(): array
+    {
+        return array_filter(self::valoresNoTexto(), fn ($caso) => in_array($caso[0], ['correo', 'clave'], true));
+    }
+
+    public static function valoresNoTexto(): array
+    {
+        $casos = [];
+        foreach (['nombre', 'correo', 'clave', 'telefono'] as $campo) {
+            $casos["$campo array"] = [$campo, ['x']];
+            $casos["$campo objeto"] = [$campo, ['a' => 'b']];
+            $casos["$campo número"] = [$campo, 123456789];
+            $casos["$campo booleano"] = [$campo, true];
+        }
+
+        return $casos;
+    }
+
+    public function test_token_con_id_desbordado_devuelve_401(): void
+    {
+        $this->withToken('99999999999999999999999|abc')->getJson('/api/v1/auth/yo')
+            ->assertUnauthorized()
+            ->assertJsonPath('error.codigo', 'NO_AUTENTICADO');
+    }
+
+    public function test_registro_ignora_el_rol_enviado(): void
+    {
+        $this->postJson('/api/v1/auth/registro', ['rol' => 'admin'] + self::REGISTRO)
+            ->assertCreated()
+            ->assertJsonPath('usuario.rol', 'cliente');
+        $this->assertSame(0, Usuario::where('rol', 'admin')->count());
     }
 
     // --- límite de intentos ---

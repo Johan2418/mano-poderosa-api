@@ -6,6 +6,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -22,6 +23,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Un id de token que no cabe en bigint desbordaría la consulta (500): se trata como sin token.
+        Sanctum::getAccessTokenFromRequestUsing(function (Request $peticion) {
+            $token = $peticion->bearerToken();
+            if ($token !== null && str_contains($token, '|') && ! preg_match('/^\d{1,18}\|/', $token)) {
+                return null;
+            }
+
+            return $token;
+        });
+
         // Login y registro comparten el límite por IP (se lee la configuración en cada petición).
         RateLimiter::for('auth', fn (Request $peticion) => Limit::perMinutes(15, config('manodura.limite_intentos_auth'))
             ->by($peticion->ip()));

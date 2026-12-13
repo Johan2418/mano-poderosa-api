@@ -13,11 +13,11 @@ class RegistroRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'nombre' => ['required', 'string', 'min:2', 'max:120'],
-            'correo' => ['required', 'string', 'regex:'.self::CORREO, 'max:200'],
-            'clave' => ['required', 'string', 'min:6', 'max:200'],
+            'nombre' => ['bail', 'required', 'string', 'min:2', 'max:120'],
+            'correo' => ['bail', 'required', 'string', 'regex:'.self::CORREO, 'max:200'],
+            'clave' => ['bail', 'required', 'string', 'min:6', 'max:200'],
             'telefono' => [
-                'required', 'string',
+                'bail', 'required', 'string',
                 fn ($campo, $valor, $fallar) => $this->digitos($valor) < 7
                     ? $fallar('El teléfono debe tener al menos 7 dígitos.') : null,
                 fn ($campo, $valor, $fallar) => $this->digitos($valor) > 15
