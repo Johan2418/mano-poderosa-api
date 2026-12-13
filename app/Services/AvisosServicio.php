@@ -23,7 +23,7 @@ class AvisosServicio
 
     private const LOTE = 100;
 
-    private const PATRON_TOKEN = '/^(?:Exponent|Expo)PushToken\[.+\]$/s';
+    private const PATRON_TOKEN = '/^(?:Exponent|Expo)PushToken\[.+\]\z/s';
 
     public function avisarAdmins(string $titulo, string $cuerpo, array $datos): void
     {
@@ -108,7 +108,12 @@ class AvisosServicio
 
         $invalidos = [];
         foreach (array_values($tickets) as $i => $ticket) {
-            if (! is_array($ticket) || ($ticket['status'] ?? null) !== 'error') {
+            if (! is_array($ticket)) {
+                $this->registrar('Expo devolvió un ticket inesperado');
+
+                continue;
+            }
+            if (($ticket['status'] ?? null) !== 'error') {
                 continue;
             }
             $to = $lote[$i]['to'];
@@ -129,7 +134,7 @@ class AvisosServicio
         // Los tokens completos no se guardan en el log (ni los que Expo repite en sus mensajes).
         $mensaje = preg_replace_callback(
             '/(?:Exponent|Expo)PushToken\[[^\]]*\]?/',
-            fn ($m) => substr($m[0], 0, 22).'…',
+            fn ($m) => mb_substr($m[0], 0, 22).'…',
             $mensaje,
         );
         Log::warning('[push] '.$mensaje);

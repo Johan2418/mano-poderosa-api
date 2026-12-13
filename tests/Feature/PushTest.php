@@ -12,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PushTest extends TestCase
@@ -167,7 +168,7 @@ class PushTest extends TestCase
     {
         Http::fake([self::EXPO => $this->tickets()]);
         $admin = Usuario::factory()->admin()->create();
-        foreach (['ExpoPushToken[nuevo]', 'ExponentPushToken[viejo]', 'cualquier-cosa-larga', 'ExponentPushToken[sin-cierre', 'FooPushToken[x]'] as $t) {
+        foreach (['ExpoPushToken[nuevo]', 'ExponentPushToken[viejo]', 'cualquier-cosa-larga', 'ExponentPushToken[sin-cierre', "ExponentPushToken[nl]\n", 'FooPushToken[x]'] as $t) {
             $this->token($admin, $t);
         }
 
@@ -261,16 +262,31 @@ class PushTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    public function test_respuestas_mal_formadas_no_lanzan(): void
+    public static function respuestasMalFormadas(): array
     {
-        foreach (['no es json', ['data' => 'x'], ['errors' => [['code' => 'PUSH_TOO_MANY_EXPERIENCE_IDS']]], ['data' => [['status' => 'ok']]], ['data' => [null, 5]]] as $cuerpo) {
-            Http::fake([self::EXPO => Http::response($cuerpo)]);
-            $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken['.uniqid().']');
+        return [
+            'no es JSON' => ['no es json'],
+            'data es texto' => [['data' => 'x']],
+            'errors de nivel superior' => [['errors' => [['code' => 'PUSH_TOO_MANY_EXPERIENCE_IDS']]]],
+            'menos tickets que mensajes' => [['data' => []]],
+            'más tickets que mensajes' => [['data' => [['status' => 'ok'], ['status' => 'ok']]]],
+            'ticket nulo' => [['data' => [null]]],
+            'ticket escalar' => [['data' => [5]]],
+        ];
+    }
 
-            $this->avisos()->avisarAdmins('T', 'C', []);
-        }
+    #[DataProvider('respuestasMalFormadas')]
+    public function test_respuestas_mal_formadas_no_lanzan_ni_borran_tokens(mixed $cuerpo): void
+    {
+        Http::fake([self::EXPO => Http::response($cuerpo)]);
+        Log::spy();
+        $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken[admin]');
 
-        $this->addToAssertionCount(1);
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        Http::assertSentCount(1);
+        $this->assertSame(1, PushToken::count());
+        Log::shouldHaveReceived('warning')->atLeast()->once();
     }
 
     public function test_un_error_de_base_de_datos_no_lanza(): void
