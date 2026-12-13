@@ -30,6 +30,47 @@ Comprobar: `curl http://localhost:8000/salud` → `{"estado":"ok","baseDatos":"o
 
 Para subir archivos de hasta 5 MB, el `php.ini` local necesita `upload_max_filesize = 6M` y `post_max_size = 8M`.
 
+### Plan B en una PC (Windows)
+
+Si el servicio publicado no responde el día de la presentación, la app puede usar este backend desde una PC de la misma red Wi-Fi, con el APK del perfil `demo` de la app (acepta `http://`). Así se probó la app en un emulador Android. Tres ajustes evitan los problemas que aparecieron:
+
+1. **Avisos push: autoridades de certificación.** El PHP de Windows no trae una lista de autoridades y cada envío a Expo falla con `cURL error 60`: ningún aviso sale, aunque el pedido se guarda bien. En `php.ini` (`php --ini` muestra cuál se usa):
+
+   ```ini
+   curl.cainfo = "C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
+   openssl.cafile = "C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
+   ```
+
+   La ruta es la de Git para Windows; sirve cualquier archivo de autoridades actualizado.
+2. **Velocidad: opcache.** Sin opcache, `php artisan serve` tardaba unos 2,5 s por petición y un registro superó los 30 s de PHP (respuesta 500). Con opcache y las cachés de Laravel baja a unos 0,1 s:
+
+   ```ini
+   zend_extension = opcache
+   opcache.enable = 1
+   ```
+
+   Las cachés se generan en el paso 3, después de sembrar. Después de cambiar `.env`, repetir `php artisan config:cache`.
+3. **Sembrado: variables solo en la terminal.** El administrador y las cuentas demo toman sus claves de `ADMIN_CORREO`, `ADMIN_CLAVE` y `DEMO_CLAVE`; `DemoSeeder` falla si falta `DEMO_CLAVE`. Definirlas en la misma sesión, sin escribirlas en un archivo (Git Bash: `read -rs` no las muestra):
+
+   ```bash
+   read -r ADMIN_CORREO; read -rs ADMIN_CLAVE; read -rs DEMO_CLAVE
+   export ADMIN_CORREO ADMIN_CLAVE DEMO_CLAVE
+   php artisan config:clear        # con la configuración en caché, las variables se ignoran
+   php artisan migrate --seed --force
+   php artisan db:seed --class=DemoSeeder --force
+   exit
+   ```
+
+   Después, en una terminal **nueva** (sin esas variables, para que la caché no guarde las claves en `bootstrap/cache/config.php`):
+
+   ```bash
+   php artisan config:cache
+   php artisan route:cache
+   php artisan serve --host 0.0.0.0 --port 8000
+   ```
+
+La app se compila con `EXPO_PUBLIC_API_URL=http://<IP-de-la-PC>:8000` (en un emulador Android, `http://10.0.2.2:8000` es la PC). El firewall de Windows debe permitir ese puerto en la red privada.
+
 ### Datos de demostración
 
 `php artisan db:seed --class=DemoSeeder` deja la tienda lista para mostrarla. Requiere `DEMO_CLAVE` (mínimo 8 caracteres), que será la clave de las cuentas que crea.
