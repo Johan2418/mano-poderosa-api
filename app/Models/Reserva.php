@@ -23,6 +23,7 @@ class Reserva extends Model
     protected $fillable = [
         'cliente_id', 'estado', 'codigo', 'nota', 'hora_retiro', 'vence_en', 'forma_pago', 'monto_pagado',
         'comprobante_archivo_id', 'entregada_por', 'entregada_en', 'cancelada_por',
+        'clave_idempotencia',
     ];
 
     protected function casts(): array

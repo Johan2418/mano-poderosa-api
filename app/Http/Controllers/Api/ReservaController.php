@@ -34,9 +34,11 @@ class ReservaController extends Controller
         $opcionales = $peticion->opcionales();
         $reserva = $this->servicio->crear(
             $peticion->user(), $peticion->items(), $opcionales['nota'] ?? null, $opcionales['horaRetiro'] ?? null,
+            $peticion->claveIdempotencia(),
         );
 
-        return $this->reserva($reserva, 201);
+        // Con una clave ya usada llega la reserva original, que no se acaba de crear.
+        return $this->reserva($reserva, $reserva->wasRecentlyCreated ? 201 : 200);
     }
 
     public function update(ReservaRequest $peticion, int $id): JsonResponse

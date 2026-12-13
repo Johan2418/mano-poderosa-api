@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use PDOException;
@@ -32,6 +33,8 @@ class ReservasServicio
     private const INTENTOS_CODIGO = 20;
 
     private const INDICE_CODIGO = 'idx_reservas_codigo_activo';
+
+    private const INDICE_CLAVE = 'idx_reservas_clave_idempotencia';
 
     private const RELACIONES = ['cliente', 'items'];
 
@@ -83,13 +86,50 @@ class ReservasServicio
 
     // ---------- Cliente: crear y editar ----------
 
-    /** @param list<array{productoId: int, cantidad: int}> $items */
-    public function crear(Usuario $usuario, array $items, ?string $nota, ?CarbonImmutable $horaRetiro): Reserva
+    /**
+     * Si el cliente ya usó `$clave`, devuelve la reserva original en su estado actual, sin apartar stock
+     * ni avisar (`wasRecentlyCreated` es false). Se busca antes de cualquier regla: la app repite el
+     * envío cuando no recibió la respuesta, y para entonces el stock, la deuda o la hora pueden haber cambiado.
+     *
+     * @param  list<array{productoId: int, cantidad: int}>  $items
+     */
+    public function crear(Usuario $usuario, array $items, ?string $nota, ?CarbonImmutable $horaRetiro, ?string $clave = null): Reserva
     {
         $clienteId = $this->exigirCliente($usuario);
+        if ($original = $this->buscarPorClave($clienteId, $clave, $usuario)) {
+            return $original;
+        }
         $this->validarHoraRetiro($horaRetiro);
 
-        $reserva = DB::transaction(function () use ($usuario, $clienteId, $items, $nota, $horaRetiro) {
+        try {
+            $reserva = $this->apartar($usuario, $clienteId, $items, $nota, $horaRetiro, $clave);
+        } catch (UniqueConstraintViolationException $e) {
+            // Otra petición con la misma clave ganó la carrera. La transacción de esta ya se revirtió.
+            return $this->buscarPorClave($clienteId, $clave, $usuario) ?? throw $this->sinDatos($e);
+        }
+
+        $total = number_format(Dinero::numero(ReglasReserva::totalEnCentavos($reserva->items)), 2, '.', '');
+        $this->avisos->avisarAdmins(
+            'Nuevo pedido',
+            "{$reserva->cliente->nombre} reservó {$reserva->items->count()} producto(s) por \${$total}.",
+            ['tipo' => 'reserva_nueva', 'reservaId' => $reserva->id],
+        );
+
+        return $reserva;
+    }
+
+    private function buscarPorClave(int $clienteId, ?string $clave, Usuario $usuario): ?Reserva
+    {
+        $id = $clave === null ? null : Reserva::where('cliente_id', $clienteId)->where('clave_idempotencia', $clave)->value('id');
+
+        return $id === null ? null : $this->obtener($id, $usuario);
+    }
+
+    /** Crea la reserva y descuenta el stock: todo o nada. */
+    private function apartar(
+        Usuario $usuario, int $clienteId, array $items, ?string $nota, ?CarbonImmutable $horaRetiro, ?string $clave,
+    ): Reserva {
+        return DB::transaction(function () use ($usuario, $clienteId, $items, $nota, $horaRetiro, $clave) {
             $this->cuentas->verificarLimite($clienteId);
             $reserva = $this->insertarConCodigo([
                 'cliente_id' => $clienteId,
@@ -97,6 +137,7 @@ class ReservasServicio
                 'nota' => $nota,
                 'hora_retiro' => $horaRetiro,
                 'vence_en' => $this->vencimiento($horaRetiro ?? now()),
+                'clave_idempotencia' => $clave,
             ]);
 
             $filas = [];
@@ -110,15 +151,6 @@ class ReservasServicio
 
             return $reserva->load(self::RELACIONES);
         });
-
-        $total = number_format(Dinero::numero(ReglasReserva::totalEnCentavos($reserva->items)), 2, '.', '');
-        $this->avisos->avisarAdmins(
-            'Nuevo pedido',
-            "{$reserva->cliente->nombre} reservó {$reserva->items->count()} producto(s) por \${$total}.",
-            ['tipo' => 'reserva_nueva', 'reservaId' => $reserva->id],
-        );
-
-        return $reserva;
     }
 
     /**
@@ -348,6 +380,9 @@ class ReservasServicio
             try {
                 return DB::transaction(fn () => Reserva::create($datos + ['codigo' => $codigo]));
             } catch (PDOException $e) {
+                if (ErrorBaseDatos::repiteEnIndice($e, self::INDICE_CLAVE)) {
+                    throw $e; // crear() lo convierte en la reserva existente; nunca llega al registro
+                }
                 if (! ErrorBaseDatos::repiteEnIndice($e, self::INDICE_CODIGO)) {
                     throw $this->sinDatos($e);
                 }

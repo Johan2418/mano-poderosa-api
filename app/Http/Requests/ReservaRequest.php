@@ -40,6 +40,8 @@ class ReservaRequest extends FormRequest
                     $fallar('La hora de retiro es demasiado lejana.');
                 }
             }],
+            // Solo al crear: editar ya es repetible sin efectos.
+            ...($this->isMethod('POST') ? ['claveIdempotencia' => ['bail', 'nullable', 'string', 'uuid']] : []),
         ];
     }
 
@@ -59,6 +61,8 @@ class ReservaRequest extends FormRequest
             'nota.string' => 'La nota debe ser un texto.',
             'nota.max' => 'La nota no puede superar 500 caracteres.',
             'horaRetiro.string' => 'La hora de retiro debe ser una fecha ISO 8601 con zona horaria.',
+            'claveIdempotencia.string' => 'La clave de idempotencia debe ser un UUID.',
+            'claveIdempotencia.uuid' => 'La clave de idempotencia debe ser un UUID.',
         ];
     }
 
@@ -84,6 +88,11 @@ class ReservaRequest extends FormRequest
         }
 
         return $datos;
+    }
+
+    public function claveIdempotencia(): ?string
+    {
+        return $this->validated('claveIdempotencia');
     }
 
     /** Instante en UTC con milisegundos (el resto de la fracción se descarta); null si no es válido. */
