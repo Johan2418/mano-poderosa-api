@@ -4,7 +4,7 @@ Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Conten
 
 ## Convenciones
 
-- **Autenticación:** `Authorization: Bearer <token>` (token de `/auth/login` o `/auth/registro`). El token es un texto opaco (`12|Xy…`), no un JWT: la app solo debe guardarlo y enviarlo. Vence a los 7 días.
+- **Autenticación:** `Authorization: Bearer <token>` (token de `/auth/login` o `/auth/registro`). El token es un token opaco de Sanctum (`12|Xy…`), no un JWT: no lleva datos que se puedan leer, la app solo debe guardarlo y enviarlo. Vence a los 7 días o al cerrar sesión (`POST /auth/logout`).
 - **Roles:** `admin` (tienda) y `cliente`. "Autenticado" = cualquiera de los dos.
 - **Dinero:** número con 2 decimales (`6.3`). **Fechas:** ISO 8601 UTC (`2026-12-10T21:38:43.280Z`).
 - **Estados de reserva:** `Pendiente` → `En preparación` → `Lista para retirar` → `Entregada`; además `Cancelada` y `Vencida` (finales).
@@ -14,12 +14,13 @@ Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Conten
 
 ### Diferencias con el backend Node
 
-Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Este backend agrega `codigoBarras` en los productos y `claveIdempotencia` al crear reservas, ambos opcionales: una app que no los envía sigue funcionando. Además cambia lo siguiente:
+Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Este backend agrega `codigoBarras` en los productos y `claveIdempotencia` al crear reservas, ambos opcionales: una app que no los envía sigue funcionando. También agrega dos endpoints: `POST /auth/logout` y `POST /productos/:id/salida`. Además cambia lo siguiente:
 
 | Caso | Este backend |
 |---|---|
 | Id no numérico en la URL | 404 `RUTA_NO_ENCONTRADA` (Node: 400 `VALIDACION`). |
-| Token de sesión | Formato opaco en vez de JWT. Los tokens del backend Node no sirven aquí. |
+| Token de sesión | Token opaco de Sanctum, guardado en la base, en vez del JWT de Node. Los tokens del backend Node no sirven aquí. |
+| Límite de intentos de login y registro | Dos niveles: por correo e IP (solo rechazos) y por IP (todos). Node: 20 por IP. |
 | Token de un usuario que ya no existe | 401 `NO_AUTENTICADO` con el mensaje genérico de token inválido. |
 | `GET /archivos/{id}` con un token inválido o vencido | Se trata como sin token: 200 si el archivo es público, 404 `NO_ENCONTRADO` si es privado (Node: 401). |
 | Cuerpo JSON que no es objeto ni arreglo (`5`, `"texto"`, `null`) | 400 `VALIDACION`, como si faltaran los campos (Node: 400 `JSON_INVALIDO`). |
@@ -45,7 +46,7 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 | 404 | `NO_ENCONTRADO`, `RUTA_NO_ENCONTRADA` | No existe o no es tuyo. |
 | 409 | `STOCK_INSUFICIENTE`, `PRODUCTO_NO_DISPONIBLE`, `TRANSICION_INVALIDA`, `RESERVA_NO_EDITABLE`, `CODIGO_INCORRECTO`, `LIMITE_CREDITO_SUPERADO`, `PAGO_YA_REVISADO`, `CORREO_EN_USO`, `TELEFONO_EN_USO`, `CODIGO_BARRAS_EN_USO`, `CODIGO_NO_DISPONIBLE`, `CONFLICTO` | Regla de negocio. |
 | 413 | `ARCHIVO_DEMASIADO_GRANDE`, `CUERPO_DEMASIADO_GRANDE` | Archivo > 5 MB o JSON > 100 KB. |
-| 429 | `DEMASIADOS_INTENTOS` | Límite de login/registro (por IP, 15 min). |
+| 429 | `DEMASIADOS_INTENTOS` | Límite de login/registro (ver abajo). Trae la cabecera `Retry-After` con los segundos de espera. |
 | 500 | `ERROR_INTERNO` | Error inesperado (sin detalles en producción). |
 
 ### Objetos comunes
@@ -109,6 +110,15 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 
 ## Autenticación
 
+### Límite de intentos (login y registro)
+
+Cada 15 minutos, con valores configurables:
+
+- **Por correo e IP:** 10 rechazos (clave incorrecta `401`, o `409` de registro). Un login correcto o un `400` no cuentan. El correo se compara en minúsculas y sin espacios.
+- **Por IP:** 300 peticiones de login y registro, correctas o no. Una red compartida (un aula) usa una sola IP.
+
+Superar cualquiera responde `429 DEMASIADOS_INTENTOS`, incluso con la clave correcta.
+
 ### `POST /auth/registro` — público (con límite de intentos)
 Crea un usuario **cliente**. Si existe un cliente de mostrador sin cuenta con el mismo teléfono (solo dígitos), se vincula a él y hereda su historial (flujo 7).
 ```json
@@ -127,6 +137,14 @@ Errores: 400 `VALIDACION`, 409 `CORREO_EN_USO`, 409 `TELEFONO_EN_USO`, 429.
 { "correo": "ana@mitienda.com", "clave": "123456" }
 ```
 `200 { "token": "12|Xy…", "usuario": { … } }` · Errores: 400, 401 `NO_AUTENTICADO` ("Correo o clave incorrectos."), 429.
+
+### `POST /auth/logout` — autenticado
+Cuerpo opcional:
+```json
+{ "pushToken": "ExponentPushToken[xxxxxxxx]" }
+```
+Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiertas. Si llega `pushToken` y es del usuario, también borra ese registro de avisos; si no existe o es de otro usuario, no lo toca y no falla. Después, ese token responde 401.
+`204` (sin cuerpo) · Errores: 400 (`pushToken` que no es texto o supera 300 caracteres), 401.
 
 ### `GET /auth/yo` — autenticado
 `200 { "usuario": { … } }` · Errores: 401.
@@ -162,6 +180,13 @@ Baja lógica (`activo = false`); las reservas existentes no cambian. Reactivar c
 { "cantidad": 5, "nota": "Proveedor X" }
 ```
 Suma stock (`cantidad` entero > 0). Movimiento `reposicion`. `200 { "producto": Producto }` · Errores: 400, 403, 404.
+
+### `POST /productos/:id/salida` — admin
+```json
+{ "cantidad": 2, "nota": "Producto dañado" }
+```
+Resta stock sin una venta (dañado, vencido, consumo propio). Mismas reglas y mensajes que la reposición: `cantidad` entero ≥ 1, `nota` opcional hasta 200 caracteres. Es atómica: con peticiones simultáneas el stock nunca queda negativo. Movimiento `ajuste` con la nota como referencia.
+`200 { "producto": Producto }` · Errores: 400, 403, 404, 409 `STOCK_INSUFICIENTE` (`detalles: { productoId, disponible, solicitado }`; no cambia nada).
 
 ### `POST /productos/:id/conteo` — admin
 ```json
@@ -330,7 +355,8 @@ En React Native: `<Image source={{ uri: base + url, headers: { Authorization: 'B
 `plataforma`: `android` | `ios` | `web` (opcional). Si el token ya existía (otro usuario en el mismo celular) se reasigna al usuario actual.
 `201 { "pushToken": { "id": 1, "token": "…", "plataforma": "android", "actualizadoEn": "…" } }`
 
-### `DELETE /push-tokens` — autenticado (al cerrar sesión)
+### `DELETE /push-tokens` — autenticado
+Para dejar de recibir avisos sin cerrar sesión. Al cerrar sesión basta enviar `pushToken` a `POST /auth/logout`.
 ```json
 { "token": "ExponentPushToken[xxxxxxxx]" }
 ```
@@ -348,7 +374,7 @@ En React Native: `<Image source={{ uri: base + url, headers: { Authorization: 'B
 
 ---
 
-## Resumen de endpoints (36)
+## Resumen de endpoints (38)
 
 Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/ManoDura.postman_collection.json).
 
@@ -357,6 +383,7 @@ Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/Mano
 | GET | `/salud` | público |
 | POST | `/auth/registro` | público |
 | POST | `/auth/login` | público |
+| POST | `/auth/logout` | autenticado |
 | GET | `/auth/yo` | autenticado |
 | GET | `/productos` | autenticado |
 | GET | `/productos/:id` | autenticado |
@@ -364,6 +391,7 @@ Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/Mano
 | PATCH | `/productos/:id` | admin |
 | DELETE | `/productos/:id` | admin |
 | POST | `/productos/:id/reposicion` | admin |
+| POST | `/productos/:id/salida` | admin |
 | POST | `/productos/:id/conteo` | admin |
 | POST | `/productos/:id/imagen` | admin |
 | GET | `/productos/:id/movimientos-stock` | admin |

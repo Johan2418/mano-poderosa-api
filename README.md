@@ -2,8 +2,8 @@
 
 API REST de la app móvil **Mano Poderosa**: tienda de barrio con reservas para retirar en el local y crédito "fiado". Reemplaza al backend Node con el mismo contrato HTTP. Los nombres técnicos (servicio, base de datos, repositorio) conservan `mano-dura`.
 
-- **Stack:** PHP 8.4, Laravel 13, Sanctum (tokens), PostgreSQL. Los archivos se guardan en la base.
-- **Endpoints:** [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
+- **Stack:** PHP 8.4, Laravel 13, Sanctum (tokens opacos, no JWT), PostgreSQL. Los archivos se guardan en la base.
+- **Endpoints:** 38, en [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
 - **Postman:** [`docs/postman/ManoDura.postman_collection.json`](docs/postman/ManoDura.postman_collection.json), un recorrido completo con comprobaciones ([cómo ejecutarlo](#postman-y-newman)).
 - **Evidencia:** [`docs/evidencias/`](docs/evidencias/newman-resumen.md).
 
@@ -47,7 +47,7 @@ Agrega 15 productos con imagen y código de barras (uno agotado). Personas, tel�
 - Todo se crea con los servicios de la aplicación, así que el stock y la deuda cuadran con sus movimientos. No envía avisos push.
 - Repetirlo no duplica ni cambia nada. Para volver al punto de partida hay que usar una base nueva, o `php artisan migrate:fresh --seed`, que **borra todos los datos**.
 - Las solicitudes activas vencen unos 8 días después de sembrar: conviene hacerlo pocos días antes de la presentación.
-- En la base publicada los movimientos no se pueden borrar: es mejor usar una base solo para la demostración.
+- En la base publicada los movimientos no se pueden borrar: es mejor usar una base solo para la demostración. Para sembrarla, ver [Datos de demostración en la base publicada](#datos-de-demostración-en-la-base-publicada).
 
 ### Pruebas
 
@@ -60,7 +60,7 @@ php artisan test
 
 ### Postman y Newman
 
-La colección registra un cliente ficticio y recorre los 36 endpoints, incluidos varios errores esperados. Solo necesita las credenciales del administrador, que se leen de variables y no se guardan en el archivo. Crea datos: usar una base de desarrollo.
+La colección registra un cliente ficticio y recorre los 38 endpoints, incluidos varios errores esperados. Solo necesita las credenciales del administrador, que se leen de variables y no se guardan en el archivo. Crea datos: usar una base de desarrollo.
 
 ```bash
 # Con el servidor en marcha y Node.js instalado
@@ -69,7 +69,7 @@ npx newman@6 run docs/postman/ManoDura.postman_collection.json --working-dir doc
   --env-var "adminCorreo=$ADMIN_CORREO" --env-var "adminClave=$ADMIN_CLAVE"
 ```
 
-En Postman: importar la colección, crear un entorno con `baseUrl`, `adminCorreo` y `adminClave`, y ejecutar las carpetas en orden. Cada ejecución consume 3 de los 20 intentos de registro y login cada 15 minutos.
+En Postman: importar la colección, crear un entorno con `baseUrl`, `adminCorreo` y `adminClave`, y ejecutar las carpetas en orden. Cada ejecución hace 3 registros o inicios de sesión, muy por debajo de los [límites de intentos](#límite-de-intentos).
 
 No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: incluyen los tokens y las claves.
 
@@ -98,8 +98,23 @@ No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: in
 | `RESERVA_HORAS_VENCIMIENTO` | No | `24` | Plazo para retirar. |
 | `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
 | `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
-| `LIMITE_INTENTOS_AUTH` | No | `20` | Intentos de login y registro por IP cada 15 minutos. |
+| `LIMITE_INTENTOS_CORREO` | No | `10` | Rechazos de login o registro por correo e IP cada 15 minutos. Ver [Límite de intentos](#límite-de-intentos). |
+| `LIMITE_INTENTOS_IP` | No | `300` | Intentos de login y registro por IP cada 15 minutos, correctos o no. |
 | `EXPO_ACCESS_TOKEN` | No | — | Solo si la cuenta de Expo exige token para enviar avisos. |
+
+### Límite de intentos
+
+Login y registro tienen dos límites, que se cuentan cada 15 minutos. Al superarlos responden `429 DEMASIADOS_INTENTOS`.
+
+| Límite | Clave | Qué cuenta | Por defecto |
+|---|---|---|---|
+| Estricto | correo (en minúsculas) + IP | Solo los rechazos: clave incorrecta (`401`) o correo o teléfono ya registrados (`409`). | 10 |
+| Amplio | IP | Todo: correctos, incorrectos e inválidos. | 300 |
+
+- **Aula con una sola IP.** 40 personas que se registran, se equivocan una vez y entran hacen 120 intentos: lejos de 300. El de 300 llega a unos 7 intentos por persona.
+- **Un acierto no gasta el cupo del correo**, y quien se equivoca con su cuenta no bloquea las de los demás.
+- **Sin un correo de texto** (falta, es un número o un arreglo) la respuesta es `400` y solo cuenta el límite por IP.
+- La caché guarda las claves con un hash: el correo y la IP no quedan en claro.
 
 El administrador se crea **solo si su correo no existe**: cambiar `ADMIN_CLAVE` después no cambia la clave guardada. Si ese correo ya es de una cuenta de cliente, el sembrado (y el arranque del contenedor) falla: no la convierte en administrador.
 
@@ -151,14 +166,62 @@ Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al n
 
    Render solo los pide al crear el Blueprint; después se cambian en **Environment**.
 6. **Comprobar.** `GET https://<servicio>/salud` → `200`. Luego iniciar sesión desde Postman con `baseUrl` = `https://<servicio>`.
-7. **IP del cliente.** Hacer la comprobación de la sección siguiente.
-8. **App móvil.** Cambiar la URL base (`EXPO_PUBLIC_API_URL`) a `https://<servicio>`, **sin** `/api/v1`: la app lo agrega sola. Avisar a los usuarios que deben registrarse de nuevo.
+7. **IP del cliente.** Hacer la comprobación de [IP del cliente detrás de Render](#ip-del-cliente-detrás-de-render).
+8. **Demostración (opcional).** Ver [Datos de demostración en la base publicada](#datos-de-demostración-en-la-base-publicada).
+9. **App móvil.** Cambiar la URL base (`EXPO_PUBLIC_API_URL`) a `https://<servicio>`, **sin** `/api/v1`: la app lo agrega sola. Avisar a los usuarios que deben registrarse de nuevo.
 
-### Pendiente de confirmar al publicar: IP del cliente
+### Datos de demostración en la base publicada
 
-El límite de intentos cuenta por IP. `bootstrap/app.php` confía en un solo proxy, es decir, toma la **última** entrada de `X-Forwarded-For`, que el cliente no puede falsear. Render [recomienda confiar en un proxy](https://render.com/articles/how-render-handles-ddos-attacks), pero también explica que el tráfico pasa por Cloudflare **y** por su balanceador, y no documenta cuántas entradas agrega cada uno. Si la última fuera la de un proxy, todos los usuarios compartirían los 20 intentos.
+El plan gratuito de Render no tiene consola: `DemoSeeder` se ejecuta **desde una PC** con este proyecto instalado (ver [Instalación local](#instalación-local)), conectada a la base de Neon. Hacerlo **pocos días antes de la presentación**: las solicitudes activas vencen unos 8 días después.
 
-Se comprueba con la cabecera `X-RateLimit-Remaining`:
+1. El servicio ya debe haber arrancado una vez: crea las tablas y el administrador. La demostración lo reutiliza.
+2. En una terminal nueva, definir las variables **solo en esa sesión**. No escribirlas en `.env` ni en un archivo: las de la sesión reemplazan a las de `.env` y desaparecen al cerrarla.
+
+   Git Bash (`read -rs` no muestra lo que se escribe ni lo guarda en el historial):
+
+   ```bash
+   read -rs DB_URL      # cadena directa de Neon, sin "?sslmode=…"
+   read -rs DEMO_CLAVE  # clave de las cuentas demo, mínimo 8 caracteres
+   export DB_URL DEMO_CLAVE APP_ENV=production DB_PORT=5432 DB_SSLMODE=verify-full
+   export PGSSLROOTCERT="C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
+   php artisan config:clear
+   php artisan db:seed --class=DemoSeeder --force
+   exit
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $env:DB_URL = Read-Host "Cadena de Neon"
+   $env:DEMO_CLAVE = Read-Host "Clave demo"
+   $env:APP_ENV = "production"; $env:DB_PORT = "5432"; $env:DB_SSLMODE = "verify-full"
+   $env:PGSSLROOTCERT = "C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt"
+   php artisan config:clear
+   php artisan db:seed --class=DemoSeeder --force
+   exit
+   ```
+
+3. Debe terminar con `Demostración creada` y la lista de cuentas. Repetirlo no cambia nada.
+
+Notas:
+
+- `DB_PORT=5432` hace falta porque la cadena de Neon no trae puerto y se usaría el de `.env`.
+- `PGSSLROOTCERT` indica las autoridades con las que se verifica el certificado de Neon. En Windows `DB_SSLROOTCERT=system` no las encuentra. La ruta es la de Git para Windows; en Linux o macOS no hace falta (`DB_SSLROOTCERT=system`).
+- Con `APP_ENV=production` no se crea un administrador de demostración: se usa el que creó el servicio.
+- Al terminar, cerrar la terminal y compartir `DEMO_CLAVE` solo con quien presenta.
+
+### IP del cliente detrás de Render
+
+`bootstrap/app.php` confía solo en el par directo (`trustProxies(at: ['REMOTE_ADDR'])`): la IP es la **última** entrada de `X-Forwarded-For`.
+
+Comprobado en las pruebas (`AuthTest`) y en la documentación pública:
+
+- **No se puede falsear.** Cloudflare y Render agregan entradas a la derecha y conservan las que manda el cliente ([Cloudflare](https://developers.cloudflare.com/fundamentals/reference/http-headers/), [Render](https://feedback.render.com/features/p/send-the-correct-xforwardedfor)). Lo que invente el cliente queda a la izquierda y nunca se lee, con uno o con varios proxies.
+- **Con más de un proxy, la IP sería la del proxy anterior.** Render [recomienda confiar en un proxy](https://render.com/articles/how-render-handles-ddos-attacks), pero el tráfico pasa por Cloudflare y por su balanceador, y no documenta cuántas entradas agrega cada uno. Si el balanceador agregara la IP de Cloudflare, varios usuarios compartirían la misma IP.
+- **No se cambió la configuración** porque no hay evidencia de cuál es el caso. Confiar además en los rangos de Cloudflare arreglaría el segundo caso, pero reabriría el primero: una petición enviada desde Cloudflare Workers sale con una IP de esos rangos y podría elegir la entrada anterior.
+- **Impacto acotado.** Si la IP resultara compartida, el límite por correo sigue protegiendo cada cuenta, y el de 300 por IP solo se alcanza con un abuso masivo.
+
+Se comprueba al publicar con la cabecera `X-RateLimit-Remaining` del límite por IP (un cuerpo vacío no cuenta para el límite por correo):
 
 ```bash
 curl -s -o /dev/null -D - -X POST https://<servicio>/api/v1/auth/login \
@@ -166,10 +229,10 @@ curl -s -o /dev/null -D - -X POST https://<servicio>/api/v1/auth/login \
 ```
 
 1. Ejecutarlo dos veces desde una red: el valor baja de uno en uno.
-2. Ejecutarlo desde **otra red** (datos móviles): debe empezar de nuevo en 19. Si continúa la cuenta anterior, se está usando la IP de un proxy.
-3. Repetirlo en la primera red con `-H 'X-Forwarded-For: 1.2.3.4'`: la cuenta debe continuar. Si vuelve a 19, la IP se puede falsear.
+2. Ejecutarlo desde **otra red** (datos móviles): debe empezar de nuevo en 299. Si continúa la cuenta anterior, se está usando la IP de un proxy.
+3. Repetirlo en la primera red con `-H 'X-Forwarded-For: 1.2.3.4'`: la cuenta debe continuar. Si vuelve a 299, la IP se puede falsear.
 
-Si falla el paso 2 o el 3, hay que ajustar `trustProxies` antes de abrir el servicio a los usuarios. Render indica en su [guía de PocketBase](https://render.com/articles/host-pocketbase-on-render) que Cloudflare envía la IP real en `CF-Connecting-IP`.
+Si falla el paso 2, la alternativa es leer `CF-Connecting-IP`: Render indica en su [guía de PocketBase](https://render.com/articles/host-pocketbase-on-render) que Cloudflare la envía y rechaza las peticiones que ya la traen. Si falla el paso 3, hay que corregir `trustProxies` antes de abrir el servicio.
 
 ### Límites del plan gratuito
 
