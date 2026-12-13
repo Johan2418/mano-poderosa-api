@@ -9,13 +9,12 @@ use App\Services\ArchivosServicio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\SubeArchivos;
 use Tests\TestCase;
 
 class ArchivosTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private const PNG = "\x89PNG\r\n\x1a\n";
+    use RefreshDatabase, SubeArchivos;
 
     private const MAXIMO = 5 * 1024 * 1024;
 
@@ -25,15 +24,6 @@ class ArchivosTest extends TestCase
         $todos = implode('', array_map('chr', range(0, 255)));
 
         return self::PNG.$todos."'\"\\\\'\\x00 \\u0000".strrev($todos);
-    }
-
-    /** Archivo subido con el tipo declarado indicado (sin adivinarlo por el contenido). */
-    private function subido(string $contenido, string $nombre = 'foto.png', string $mime = 'image/png', int $error = UPLOAD_ERR_OK): UploadedFile
-    {
-        $ruta = tempnam(sys_get_temp_dir(), 'arc');
-        file_put_contents($ruta, $contenido);
-
-        return new UploadedFile($ruta, $nombre, $mime, $error, true);
     }
 
     /** PDF válido de exactamente $tamano bytes. */
@@ -47,12 +37,9 @@ class ArchivosTest extends TestCase
         return $this->enviar(['archivo' => $archivo]);
     }
 
-    /** POST multipart con la cabecera de token (call() no usa withToken por sí solo). */
     private function enviar(array $archivos, array $campos = []): \Illuminate\Testing\TestResponse
     {
-        $servidor = array_merge($this->serverVariables, $this->transformHeadersToServerVars($this->defaultHeaders), ['HTTP_ACCEPT' => 'application/json']);
-
-        return $this->call('POST', '/api/v1/archivos', $campos, [], $archivos, $servidor);
+        return $this->enviarMultipart('/api/v1/archivos', $archivos, $campos);
     }
 
     // --- subida y descarga ---
