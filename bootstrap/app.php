@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\ErrorApp;
+use App\Http\Middleware\ExigirRol;
 use App\Http\Middleware\ValidarCuerpoJson;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -30,6 +31,16 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Global (no del grupo api) para que también valide las rutas inexistentes.
         $middleware->prepend(ValidarCuerpoJson::class);
+
+        // Un proxy delante (Render, etc.), como `trust proxy: 1` de Express: solo se confía
+        // en el par directo (REMOTE_ADDR), así la IP es la última entrada de X-Forwarded-For
+        // y el cliente no puede falsearla con su propia cabecera.
+        $middleware->trustProxies(at: ['REMOTE_ADDR']);
+        // La clave conserva sus espacios.
+        $middleware->trimStrings(except: ['clave']);
+        // Es una API: nunca se redirige a una pantalla de login.
+        $middleware->redirectGuestsTo(fn () => null);
+        $middleware->alias(['rol' => ExigirRol::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn () => true);
@@ -58,7 +69,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $respuesta(400, 'VALIDACION', 'Los datos enviados no son válidos.', $detalles);
             }
             if ($e instanceof AuthenticationException) {
-                return $respuesta(401, 'NO_AUTENTICADO', 'Debes iniciar sesión.');
+                return $respuesta(
+                    401,
+                    'NO_AUTENTICADO',
+                    $peticion->bearerToken() ? 'El token no es válido o expiró.' : 'Debes iniciar sesión.',
+                );
             }
             if ($e instanceof NotFoundHttpException && $e->getPrevious() instanceof ModelNotFoundException) {
                 return $respuesta(404, 'NO_ENCONTRADO', 'El recurso no existe.');
