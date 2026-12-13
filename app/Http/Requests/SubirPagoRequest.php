@@ -63,6 +63,6 @@ class SubirPagoRequest extends FormRequest
 
     private function centavos(mixed $valor): int
     {
-        return (int) floor((float) $valor * 100 + 0.5);
+        return Dinero::centavos(Dinero::redondear((float) $valor));
     }
 }
