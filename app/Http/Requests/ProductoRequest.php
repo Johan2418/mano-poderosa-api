@@ -14,6 +14,7 @@ abstract class ProductoRequest extends FormRequest
     private const COLUMNAS = [
         'nombre' => 'nombre',
         'precio' => 'precio',
+        'codigoBarras' => 'codigo_barras',
         'imagenUrl' => 'imagen_url',
         'latitud' => 'latitud',
         'longitud' => 'longitud',
@@ -27,6 +28,8 @@ abstract class ProductoRequest extends FormRequest
         return [
             'nombre' => [...$enviado, 'bail', 'required', 'string', 'max:120'],
             'precio' => [...$enviado, 'bail', 'required', 'numeric', $this->precioValido(...)],
+            // Solo texto: un número JSON ya habría perdido los ceros a la izquierda.
+            'codigoBarras' => [...$enviado, 'bail', 'nullable', 'string', 'regex:/^[0-9]{8,14}\z/'],
             'imagenUrl' => [...$enviado, 'bail', 'nullable', 'string', 'max:500'],
             'latitud' => [...$enviado, 'bail', 'nullable', 'numeric', $this->finito(...)],
             'longitud' => [...$enviado, 'bail', 'nullable', 'numeric', $this->finito(...)],
@@ -42,6 +45,8 @@ abstract class ProductoRequest extends FormRequest
             'nombre.max' => 'El nombre no puede superar 120 caracteres.',
             'precio.required' => 'El precio es obligatorio.',
             'precio.numeric' => 'El precio debe ser un número.',
+            'codigoBarras.string' => 'El código de barras debe tener entre 8 y 14 dígitos.',
+            'codigoBarras.regex' => 'El código de barras debe tener entre 8 y 14 dígitos.',
             'imagenUrl.string' => 'La imagen debe ser un texto.',
             'imagenUrl.max' => 'La imagen no puede superar 500 caracteres.',
             'latitud.numeric' => 'La latitud debe ser un número.',

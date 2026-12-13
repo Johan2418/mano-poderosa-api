@@ -8,11 +8,17 @@ use PDOException;
 use ReflectionProperty;
 use Throwable;
 
-/** Quita de los errores de PostgreSQL los datos de las filas, antes de escribirlos en el registro. */
+/** Interpreta los errores de PostgreSQL y les quita los datos de las filas antes de registrarlos. */
 final class ErrorBaseDatos
 {
     /** Clases de SQLSTATE cuyo detalle repite valores: datos inválidos (22) y restricciones (23). */
     private const CLASES_CON_VALORES = ['22', '23'];
+
+    /** Indica si el error es un valor repetido en ese índice único (y no en otro). */
+    public static function repiteEnIndice(PDOException $e, string $indice): bool
+    {
+        return ($e->errorInfo[0] ?? null) === '23505' && str_contains($e->errorInfo[2] ?? '', $indice);
+    }
 
     /**
      * Deja solo la primera línea del mensaje del servidor (error y nombre de la restricción). Las

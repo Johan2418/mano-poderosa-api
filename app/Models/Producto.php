@@ -18,7 +18,7 @@ class Producto extends Model
 
     protected $table = 'productos';
 
-    protected $fillable = ['nombre', 'precio', 'stock', 'imagen_url', 'latitud', 'longitud', 'precision', 'activo'];
+    protected $fillable = ['nombre', 'codigo_barras', 'precio', 'stock', 'imagen_url', 'latitud', 'longitud', 'precision', 'activo'];
 
     protected function casts(): array
     {

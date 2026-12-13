@@ -6,7 +6,10 @@ use App\Exceptions\ErrorApp;
 use App\Models\MovimientoStock;
 use App\Models\Producto;
 use App\Models\Usuario;
+use App\Support\ErrorBaseDatos;
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
@@ -18,6 +21,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ProductosServicio
 {
+    private const INDICE_CODIGO_BARRAS = 'idx_productos_codigo_barras_activo';
+
     public function __construct(
         private readonly StockServicio $stock,
         private readonly ArchivosServicio $archivos,
@@ -46,7 +51,7 @@ class ProductosServicio
 
     public function crear(array $datos, Usuario $usuario): Producto
     {
-        return DB::transaction(function () use ($datos, $usuario) {
+        return $this->conCodigoLibre(function () use ($datos, $usuario) {
             $producto = Producto::create($datos);
             MovimientoStock::create([
                 'producto_id' => $producto->id,
@@ -64,7 +69,7 @@ class ProductosServicio
     /** Solo cambia los campos recibidos; sin campos devuelve el producto como está. */
     public function actualizar(int $id, array $campos): Producto
     {
-        return DB::transaction(function () use ($id, $campos) {
+        return $this->conCodigoLibre(function () use ($id, $campos) {
             $producto = $this->bloquear($id);
             $producto->fill($campos)->save();
 
@@ -121,6 +126,24 @@ class ProductosServicio
         }
 
         return MovimientoStock::where('producto_id', $id)->orderByDesc('creado_en')->orderByDesc('id')->get();
+    }
+
+    /**
+     * Ejecuta la escritura en una transacción y traduce a 409 el código de barras repetido.
+     *
+     * No hay consulta previa: el índice único decide, también entre peticiones simultáneas. El error
+     * se atrapa fuera de la transacción, que ya se revirtió (PostgreSQL no permite seguir usándola).
+     */
+    private function conCodigoLibre(Closure $escritura): Producto
+    {
+        try {
+            return DB::transaction($escritura);
+        } catch (UniqueConstraintViolationException $e) {
+            if (ErrorBaseDatos::repiteEnIndice($e, self::INDICE_CODIGO_BARRAS)) {
+                throw ErrorApp::conflicto('CODIGO_BARRAS_EN_USO', 'Ya existe un producto con ese código de barras.');
+            }
+            throw $e;
+        }
     }
 
     private function bloquear(int $id): Producto

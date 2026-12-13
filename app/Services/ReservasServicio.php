@@ -348,7 +348,7 @@ class ReservasServicio
             try {
                 return DB::transaction(fn () => Reserva::create($datos + ['codigo' => $codigo]));
             } catch (PDOException $e) {
-                if (! $this->esCodigoRepetido($e)) {
+                if (! ErrorBaseDatos::repiteEnIndice($e, self::INDICE_CODIGO)) {
                     throw $this->sinDatos($e);
                 }
                 $enUso[$codigo] = true;
@@ -366,12 +366,6 @@ class ReservasServicio
         }
 
         return $codigo;
-    }
-
-    /** Solo el índice del código: otra violación de unicidad es un error distinto. */
-    private function esCodigoRepetido(PDOException $e): bool
-    {
-        return ($e->errorInfo[0] ?? null) === '23505' && str_contains($e->errorInfo[2] ?? '', self::INDICE_CODIGO);
     }
 
     /**
