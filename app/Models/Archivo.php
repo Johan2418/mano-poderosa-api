@@ -32,7 +32,8 @@ class Archivo extends Model
     {
         static::addGlobalScope('sin_datos', function (Builder $consulta) {
             if ($consulta->getQuery()->columns === null) {
-                $consulta->select(self::COLUMNAS_SIN_DATOS);
+                // Con prefijo de tabla, para que los joins no vuelvan ambiguas las columnas.
+                $consulta->select($consulta->getModel()->qualifyColumns(self::COLUMNAS_SIN_DATOS));
             }
         });
     }

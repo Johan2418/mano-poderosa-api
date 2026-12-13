@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -10,3 +11,7 @@ Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
     Route::get('yo', [AuthController::class, 'yo'])->middleware('auth:sanctum');
 });
+
+Route::post('archivos', [ArchivoController::class, 'store'])->middleware('auth:sanctum');
+// Fuera de auth:sanctum: los archivos públicos se descargan sin token.
+Route::get('archivos/{id}', [ArchivoController::class, 'show']);
