@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClienteController;
 use App\Http\Controllers\Api\CuentaController;
+use App\Http\Controllers\Api\PagoController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\PushTokenController;
 use App\Http\Controllers\Api\ReservaController;
@@ -55,6 +56,14 @@ Route::prefix('reservas')->middleware('auth:sanctum')->controller(ReservaControl
     Route::post('{id}/avanzar', 'avanzar')->middleware('rol:admin');
     Route::post('{id}/cancelar', 'cancelar');
     Route::post('{id}/entregar', 'entregar')->middleware('rol:admin');
+});
+
+Route::prefix('pagos')->middleware('auth:sanctum')->controller(PagoController::class)->group(function () {
+    Route::get('/', 'index');
+    Route::get('{id}', 'show');
+    Route::post('/', 'store')->middleware('rol:cliente');
+    Route::post('{id}/aprobar', 'aprobar')->middleware('rol:admin');
+    Route::post('{id}/rechazar', 'rechazar')->middleware('rol:admin');
 });
 
 Route::prefix('push-tokens')->middleware('auth:sanctum')->controller(PushTokenController::class)->group(function () {

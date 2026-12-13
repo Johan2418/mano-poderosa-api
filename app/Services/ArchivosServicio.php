@@ -34,11 +34,11 @@ class ArchivosServicio
         };
     }
 
-    /** Guarda un archivo recibido. Falla con 400/413 si falta, es inválido o no corresponde a los tipos. */
-    public function guardar(?UploadedFile $archivo, Usuario $usuario, bool $publico = false, array $tipos = self::TIPOS_PERMITIDOS): Archivo
+    /** Falla con 413/400 si la subida llegó incompleta o pesa más del máximo. Sin archivo no hace nada. */
+    public function verificarSubida(?UploadedFile $archivo): void
     {
         if ($archivo === null) {
-            throw ErrorApp::validacion('Falta el archivo (campo "archivo").', null, 'ARCHIVO_REQUERIDO');
+            return;
         }
         if (! $archivo->isValid()) {
             $this->rechazarSubidaFallida($archivo->getError());
@@ -46,6 +46,15 @@ class ArchivosServicio
         if ($archivo->getSize() > self::TAMANO_MAXIMO) {
             throw $this->demasiadoGrande();
         }
+    }
+
+    /** Comprueba la subida, el tipo declarado y la firma. Devuelve el contenido y el tipo. @return array{string, string} */
+    public function verificar(?UploadedFile $archivo, array $tipos = self::TIPOS_PERMITIDOS): array
+    {
+        if ($archivo === null) {
+            throw ErrorApp::validacion('Falta el archivo (campo "archivo").', null, 'ARCHIVO_REQUERIDO');
+        }
+        $this->verificarSubida($archivo);
 
         $bytes = (string) file_get_contents($archivo->getRealPath());
         $mime = $archivo->getClientMimeType();
@@ -56,6 +65,14 @@ class ArchivosServicio
                 'TIPO_ARCHIVO_NO_PERMITIDO',
             );
         }
+
+        return [$bytes, $mime];
+    }
+
+    /** Guarda un archivo recibido. Falla con 400/413 si falta, es inválido o no corresponde a los tipos. */
+    public function guardar(?UploadedFile $archivo, Usuario $usuario, bool $publico = false, array $tipos = self::TIPOS_PERMITIDOS): Archivo
+    {
+        [$bytes, $mime] = $this->verificar($archivo, $tipos);
 
         // PDO no acepta binario como texto: los bytes viajan en base64 y PostgreSQL los decodifica.
         $fila = DB::selectOne(
