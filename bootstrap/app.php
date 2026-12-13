@@ -13,6 +13,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -32,6 +33,8 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn () => true);
+        // Los errores de negocio son respuestas esperadas, no fallos.
+        $exceptions->dontReport(ErrorApp::class);
 
         $respuesta = fn (int $estado, string $codigo, string $mensaje, mixed $detalles = null) => response()->json([
             'error' => array_filter(
@@ -71,6 +74,12 @@ return Application::configure(basePath: dirname(__DIR__))
             }
             if ($e instanceof PostTooLargeException) {
                 return $respuesta(413, 'ARCHIVO_DEMASIADO_GRANDE', 'El archivo supera el máximo de 5 MB.');
+            }
+            if ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 403) {
+                return $respuesta(403, 'PROHIBIDO', 'No tienes permiso para esta acción.');
+            }
+            if ($e instanceof HttpExceptionInterface && $e->getStatusCode() < 500) {
+                return $respuesta($e->getStatusCode(), 'ERROR_HTTP', 'No se pudo procesar la petición.');
             }
             if ($e instanceof QueryException) {
                 $sqlstate = $e->errorInfo[0] ?? (string) $e->getCode();

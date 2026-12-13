@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\ErrorApp;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -49,5 +51,33 @@ class InfraestructuraTest extends TestCase
 
         $this->assertArrayNotHasKey('detalles', $respuesta->json('error'));
         $this->assertStringNotContainsString('secreto', $respuesta->getContent());
+    }
+
+    public function test_error_app_no_se_reporta_al_log(): void
+    {
+        Exceptions::fake();
+        Route::get('/api/v1/prueba-app', fn () => throw ErrorApp::noEncontrado('No está.'));
+
+        $this->getJson('/api/v1/prueba-app')->assertNotFound()->assertJsonPath('error.codigo', 'NO_ENCONTRADO');
+
+        Exceptions::assertNotReported(ErrorApp::class);
+    }
+
+    public function test_abort_403_se_traduce_a_prohibido(): void
+    {
+        Route::get('/api/v1/prueba-403', fn () => abort(403));
+
+        $this->getJson('/api/v1/prueba-403')
+            ->assertForbidden()
+            ->assertExactJson(['error' => ['codigo' => 'PROHIBIDO', 'mensaje' => 'No tienes permiso para esta acción.']]);
+    }
+
+    public function test_otro_error_http_conserva_su_estado(): void
+    {
+        Route::get('/api/v1/prueba-410', fn () => abort(410));
+
+        $this->getJson('/api/v1/prueba-410')
+            ->assertStatus(410)
+            ->assertJsonPath('error.codigo', 'ERROR_HTTP');
     }
 }
