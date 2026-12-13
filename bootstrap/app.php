@@ -2,6 +2,7 @@
 
 use App\Exceptions\ErrorApp;
 use App\Http\Middleware\ExigirRol;
+use App\Http\Middleware\RechazarNulos;
 use App\Http\Middleware\ValidarCuerpoJson;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -30,6 +31,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Global (no del grupo api) para que también valide las rutas inexistentes.
+        // Orden: primero valida el JSON y luego rechaza los nulos, antes de TrimStrings
+        // (trim() también quita los \0 de los extremos y los ocultaría).
+        $middleware->prepend(RechazarNulos::class);
         $middleware->prepend(ValidarCuerpoJson::class);
 
         // Un proxy delante (Render, etc.), como `trust proxy: 1` de Express: solo se confía

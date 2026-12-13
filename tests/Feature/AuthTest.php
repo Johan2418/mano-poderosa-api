@@ -7,6 +7,7 @@ use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -330,6 +331,65 @@ class AuthTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('usuario.rol', 'cliente');
         $this->assertSame(0, Usuario::where('rol', 'admin')->count());
+    }
+
+    // --- caracteres nulos ---
+
+    public function test_login_con_nul_responde_igual_exista_o_no_el_correo(): void
+    {
+        $this->usuarioConClave('ana@mitienda.com', '123456');
+
+        $conocido = $this->postJson('/api/v1/auth/login', ['correo' => 'ana@mitienda.com', 'clave' => "ab\0cd"]);
+        $desconocido = $this->postJson('/api/v1/auth/login', ['correo' => 'nadie@correo.com', 'clave' => "ab\0cd"]);
+
+        $conocido->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION')
+            ->assertJsonPath('error.detalles.0', ['campo' => 'clave', 'mensaje' => 'Contiene caracteres no permitidos.']);
+        $this->assertSame($conocido->getContent(), $desconocido->getContent());
+        $this->assertSame(400, $desconocido->status());
+    }
+
+    public function test_registro_con_nul_en_clave_o_nombre_devuelve_400(): void
+    {
+        $this->postJson('/api/v1/auth/registro', ['clave' => "ab\0cdef"] + self::REGISTRO)
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'clave', 'mensaje' => 'Contiene caracteres no permitidos.']);
+        $this->postJson('/api/v1/auth/registro', ['nombre' => "Mar\0ta"] + self::REGISTRO)
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'nombre', 'mensaje' => 'Contiene caracteres no permitidos.']);
+        $this->assertSame(0, Usuario::count());
+    }
+
+    public function test_nul_anidado_en_valor_o_clave_y_en_query_devuelve_400(): void
+    {
+        $this->postJson('/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => 'x', 'extra' => ['a' => ['b' => "x\0"]]])
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'extra.a.b']);
+        $this->postJson('/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => 'x', "ra\0ro" => 1])
+            ->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION');
+        $this->getJson('/api/v1/auth/yo?filtro=a%00b')
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'filtro']);
+        $this->getJson('/api/v1/auth/yo?f[]=a%00b')
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'f.0']);
+    }
+
+    public function test_nul_en_campo_de_texto_multipart_devuelve_400_pero_no_se_inspeccionan_archivos(): void
+    {
+        $this->call('POST', '/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => "x\0"])
+            ->assertStatus(400)->assertJsonFragment(['campo' => 'clave']);
+
+        $archivo = UploadedFile::fake()->createWithContent('a.bin', "bin\0ario");
+        $this->call('POST', '/api/v1/auth/login', ['correo' => 'a@b.com', 'clave' => 'x'], [], ['adjunto' => $archivo])
+            ->assertUnauthorized();
+    }
+
+    public function test_clave_de_5000_caracteres_responde_igual_en_ambos_caminos(): void
+    {
+        $this->usuarioConClave('ana@mitienda.com', '123456');
+        $larga = str_repeat('a', 5000);
+
+        $conocido = $this->postJson('/api/v1/auth/login', ['correo' => 'ana@mitienda.com', 'clave' => $larga]);
+        $desconocido = $this->postJson('/api/v1/auth/login', ['correo' => 'nadie@correo.com', 'clave' => $larga]);
+
+        $this->assertSame($conocido->status(), $desconocido->status());
+        $this->assertSame($conocido->getContent(), $desconocido->getContent());
+        $this->assertSame(401, $conocido->status());
     }
 
     // --- límite de intentos ---
