@@ -7,6 +7,7 @@ use App\Models\Reserva;
 use App\Models\ReservaItem;
 use App\Models\Usuario;
 use App\Support\Dinero;
+use App\Support\ErrorBaseDatos;
 use App\Support\ReglasReserva;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -301,7 +302,7 @@ class ReservasServicio
             try {
                 return DB::transaction(fn () => $this->vencer($id));
             } catch (Throwable $e) {
-                Log::error("[vencimiento] No se pudo vencer la reserva {$id}: {$e->getMessage()}");
+                Log::error("[vencimiento] No se pudo vencer la reserva {$id}: ".ErrorBaseDatos::ocultarValores($e)->getMessage());
 
                 return false;
             }
@@ -332,7 +333,7 @@ class ReservasServicio
         try {
             $this->vencerExpiradas();
         } catch (Throwable $e) {
-            Log::error("[vencimiento] Falló el vencimiento previo a la consulta: {$e->getMessage()}");
+            Log::error('[vencimiento] Falló el vencimiento previo a la consulta: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
         }
     }
 

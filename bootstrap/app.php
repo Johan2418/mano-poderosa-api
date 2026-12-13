@@ -4,6 +4,7 @@ use App\Exceptions\ErrorApp;
 use App\Http\Middleware\ExigirRol;
 use App\Http\Middleware\RechazarNulos;
 use App\Http\Middleware\ValidarCuerpoJson;
+use App\Support\ErrorBaseDatos;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -50,6 +51,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(fn () => true);
         // Los errores de negocio son respuestas esperadas, no fallos.
         $exceptions->dontReport(ErrorApp::class);
+        // No devuelve nada: el registro normal continúa, ya sin los valores de las filas.
+        $exceptions->report(function (Throwable $e): void {
+            ErrorBaseDatos::ocultarValores($e);
+        });
 
         $respuesta = fn (int $estado, string $codigo, string $mensaje, mixed $detalles = null) => response()->json([
             'error' => array_filter(
