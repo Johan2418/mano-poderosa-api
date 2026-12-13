@@ -1,21 +1,95 @@
 <?php
 
+use App\Exceptions\ErrorApp;
+use App\Http\Middleware\ValidarCuerpoJson;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\PostTooLargeException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        apiPrefix: 'api/v1',
         commands: __DIR__.'/../routes/console.php',
-        health: '/up',
+        then: function () {
+            // /salud va fuera del prefijo y sin middleware de sesión.
+            Route::middleware('api')->group(base_path('routes/salud.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Global (no del grupo api) para que también valide las rutas inexistentes.
+        $middleware->prepend(ValidarCuerpoJson::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
-        );
+        $exceptions->shouldRenderJsonWhen(fn () => true);
+
+        $respuesta = fn (int $estado, string $codigo, string $mensaje, mixed $detalles = null) => response()->json([
+            'error' => array_filter(
+                ['codigo' => $codigo, 'mensaje' => $mensaje, 'detalles' => $detalles],
+                fn ($valor) => $valor !== null,
+            ),
+        ], $estado);
+
+        $exceptions->render(function (Throwable $e, Request $peticion) use ($respuesta) {
+            if ($e instanceof ErrorApp) {
+                return $respuesta($e->estado, $e->codigo, $e->getMessage(), $e->detalles);
+            }
+            if ($e instanceof ValidationException) {
+                $detalles = [];
+                foreach ($e->errors() as $campo => $mensajes) {
+                    foreach ($mensajes as $mensaje) {
+                        $detalles[] = ['campo' => $campo, 'mensaje' => $mensaje];
+                    }
+                }
+
+                return $respuesta(400, 'VALIDACION', 'Los datos enviados no son válidos.', $detalles);
+            }
+            if ($e instanceof AuthenticationException) {
+                return $respuesta(401, 'NO_AUTENTICADO', 'Debes iniciar sesión.');
+            }
+            if ($e instanceof NotFoundHttpException && $e->getPrevious() instanceof ModelNotFoundException) {
+                return $respuesta(404, 'NO_ENCONTRADO', 'El recurso no existe.');
+            }
+            if ($e instanceof ModelNotFoundException) {
+                return $respuesta(404, 'NO_ENCONTRADO', 'El recurso no existe.');
+            }
+            if ($e instanceof NotFoundHttpException || $e instanceof MethodNotAllowedHttpException) {
+                return $respuesta(404, 'RUTA_NO_ENCONTRADA', "No existe {$peticion->method()} /{$peticion->path()}.");
+            }
+            if ($e instanceof ThrottleRequestsException) {
+                return $respuesta(429, 'DEMASIADOS_INTENTOS', 'Demasiados intentos. Espera unos minutos.');
+            }
+            if ($e instanceof PostTooLargeException) {
+                return $respuesta(413, 'ARCHIVO_DEMASIADO_GRANDE', 'El archivo supera el máximo de 5 MB.');
+            }
+            if ($e instanceof QueryException) {
+                $sqlstate = $e->errorInfo[0] ?? (string) $e->getCode();
+                $conocido = match ($sqlstate) {
+                    '23505' => ['CONFLICTO', 'El registro ya existe.'],
+                    '23514' => ['RESTRICCION_VIOLADA', 'La operación viola una regla de datos.'],
+                    '23503' => ['REFERENCIA_INVALIDA', 'Un registro relacionado no existe.'],
+                    default => null,
+                };
+                if ($conocido) {
+                    return $respuesta(409, $conocido[0], $conocido[1]);
+                }
+            }
+
+            return $respuesta(
+                500,
+                'ERROR_INTERNO',
+                'Ocurrió un error inesperado.',
+                config('app.debug') ? ['mensaje' => $e->getMessage()] : null,
+            );
+        });
     })->create();
