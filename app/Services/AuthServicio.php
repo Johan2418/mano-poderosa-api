@@ -4,13 +4,14 @@ namespace App\Services;
 
 use App\Exceptions\ErrorApp;
 use App\Models\Cliente;
+use App\Models\PushToken;
 use App\Models\Usuario;
 use App\Support\Telefono;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Inicio de sesión y registro de clientes.
+ * Inicio y cierre de sesión, y registro de clientes.
  *
  * Registro (flujo 7): si existe un cliente de mostrador sin cuenta con el mismo
  * teléfono, se vincula a la cuenta nueva; si no, se crea un cliente nuevo.
@@ -64,6 +65,17 @@ class AuthServicio
         });
 
         return ['token' => $this->emitirToken($usuario), 'usuario' => $usuario, 'clienteVinculado' => $vinculado];
+    }
+
+    /** Borra el token de la petición, no los de otros dispositivos, y el registro de avisos si es del usuario. */
+    public function cerrarSesion(Usuario $usuario, ?string $pushToken): void
+    {
+        DB::transaction(function () use ($usuario, $pushToken) {
+            if ($pushToken !== null) {
+                PushToken::where('usuario_id', $usuario->id)->where('token', $pushToken)->delete();
+            }
+            $usuario->currentAccessToken()->delete();
+        });
     }
 
     private function emitirToken(Usuario $usuario): string

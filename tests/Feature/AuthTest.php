@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Cliente;
+use App\Models\PushToken;
 use App\Models\Usuario;
 use App\Providers\AppServiceProvider;
 use App\Services\CuentasServicio;
@@ -13,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
@@ -415,6 +417,72 @@ class AuthTest extends TestCase
         $this->assertSame($conocido->status(), $desconocido->status());
         $this->assertSame($conocido->getContent(), $desconocido->getContent());
         $this->assertSame(401, $conocido->status());
+    }
+
+    // --- cerrar sesión ---
+
+    /** Cierra la sesión del token indicado, sin recordar al usuario de la petición anterior. */
+    private function cerrarSesion(?string $token, array $cuerpo = []): TestResponse
+    {
+        Auth::forgetGuards();
+        $respuesta = $this->withToken((string) $token)->postJson('/api/v1/auth/logout', $cuerpo);
+        Auth::forgetGuards();
+
+        return $respuesta;
+    }
+
+    public function test_cerrar_sesion_borra_solo_el_token_actual(): void
+    {
+        $usuario = $this->usuarioConClave('ana@mitienda.com', '123456');
+        [$actual, $otro] = [$usuario->createToken('app')->plainTextToken, $usuario->createToken('app')->plainTextToken];
+        PushToken::create(['usuario_id' => $usuario->id, 'token' => 'ExponentPushToken[ana]']);
+
+        $this->assertSame('', $this->cerrarSesion($actual)->assertNoContent()->getContent());
+
+        $this->withToken($actual)->getJson('/api/v1/auth/yo')->assertUnauthorized()->assertJsonPath('error.codigo', 'NO_AUTENTICADO');
+        $this->cerrarSesion($actual)->assertUnauthorized();
+        $this->withToken($otro)->getJson('/api/v1/auth/yo')->assertOk();
+        // Sin pushToken no se toca ningún registro de avisos.
+        $this->assertSame(1, PushToken::count());
+    }
+
+    public function test_cerrar_sesion_quita_el_push_token_propio_indicado(): void
+    {
+        $usuario = $this->usuarioConClave('ana@mitienda.com', '123456');
+        foreach (['ExponentPushToken[este]', 'ExponentPushToken[tablet]'] as $push) {
+            PushToken::create(['usuario_id' => $usuario->id, 'token' => $push]);
+        }
+
+        $this->cerrarSesion($usuario->createToken('app')->plainTextToken, ['pushToken' => 'ExponentPushToken[este]'])->assertNoContent();
+
+        $this->assertSame(['ExponentPushToken[tablet]'], PushToken::pluck('token')->all());
+    }
+
+    public function test_cerrar_sesion_no_falla_ni_borra_un_push_token_ajeno_o_inexistente(): void
+    {
+        $usuario = $this->usuarioConClave('ana@mitienda.com', '123456');
+        PushToken::create(['usuario_id' => Usuario::factory()->create()->id, 'token' => 'ExponentPushToken[ajeno]']);
+
+        foreach (['ExponentPushToken[ajeno]', 'ExponentPushToken[nadie]', null, ''] as $push) {
+            $token = $usuario->createToken('app')->plainTextToken;
+            $this->cerrarSesion($token, ['pushToken' => $push])->assertNoContent();
+        }
+        $this->assertSame(1, PushToken::count());
+        $this->assertSame(0, $usuario->tokens()->count());
+    }
+
+    public function test_cerrar_sesion_valida_el_push_token_y_exige_sesion(): void
+    {
+        $usuario = $this->usuarioConClave('ana@mitienda.com', '123456');
+        $token = $usuario->createToken('app')->plainTextToken;
+
+        foreach ([['x'], 5, true, str_repeat('a', 301)] as $malo) {
+            $this->cerrarSesion($token, ['pushToken' => $malo])
+                ->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION')->assertJsonPath('error.detalles.0.campo', 'pushToken');
+        }
+        $this->assertSame(1, $usuario->tokens()->count());
+
+        $this->flushHeaders()->postJson('/api/v1/auth/logout')->assertUnauthorized()->assertJsonPath('error.codigo', 'NO_AUTENTICADO');
     }
 
     // --- límite de intentos ---

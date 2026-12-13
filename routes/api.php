@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('auth')->group(function () {
     Route::post('registro', [AuthController::class, 'registro'])->middleware('throttle:auth');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
+    Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
     Route::get('yo', [AuthController::class, 'yo'])->middleware('auth:sanctum');
 });
 
@@ -42,6 +43,7 @@ Route::prefix('productos')->middleware('auth:sanctum')->controller(ProductoContr
         Route::patch('{id}', 'update');
         Route::delete('{id}', 'destroy');
         Route::post('{id}/reposicion', 'reposicion');
+        Route::post('{id}/salida', 'salida');
         Route::post('{id}/conteo', 'conteo');
         Route::post('{id}/imagen', 'imagen');
         Route::get('{id}/movimientos-stock', 'movimientosStock');
