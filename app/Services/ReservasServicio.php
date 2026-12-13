@@ -1,0 +1,360 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\ErrorApp;
+use App\Models\Reserva;
+use App\Models\ReservaItem;
+use App\Models\Usuario;
+use App\Support\Dinero;
+use App\Support\ReglasReserva;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use PDOException;
+use Throwable;
+
+/**
+ * Ciclo de vida de las reservas para retirar en el local.
+ *
+ * Pendiente → En preparación → Lista para retirar → Entregada; Cancelada y Vencida devuelven el stock.
+ * Cada operación corre en una transacción. Orden de bloqueo, igual en todas para evitar bloqueos mutuos:
+ * primero la reserva y después los productos por id ascendente.
+ *
+ * El código de retiro nunca se escribe en el log ni en los avisos.
+ */
+class ReservasServicio
+{
+    private const INTENTOS_CODIGO = 20;
+
+    private const INDICE_CODIGO = 'idx_reservas_codigo_activo';
+
+    private const RELACIONES = ['cliente', 'items'];
+
+    public function __construct(
+        private readonly StockServicio $stock,
+        private readonly CuentasServicio $cuentas,
+        private readonly AvisosServicio $avisos,
+    ) {}
+
+    // ---------- Consultas ----------
+
+    /**
+     * El cliente ve solo las suyas (se ignora `$clienteId`); el administrador, todas.
+     *
+     * @return Collection<int, Reserva>
+     */
+    public function listar(Usuario $usuario, ?string $estado = null, ?int $clienteId = null): Collection
+    {
+        $this->vencerSinFallar();
+        if ($usuario->rol === 'cliente') {
+            $clienteId = $this->exigirCliente($usuario);
+        }
+
+        return Reserva::with(self::RELACIONES)
+            ->when($clienteId, fn ($q) => $q->where('cliente_id', $clienteId))
+            ->when($estado, fn ($q) => $q->where('estado', $estado))
+            ->orderByDesc('creada_en')->orderByDesc('id')
+            ->get();
+    }
+
+    public function obtener(int $id, Usuario $usuario): Reserva
+    {
+        $this->vencerSinFallar();
+
+        return $this->obtenerAutorizada($id, $usuario)->load(self::RELACIONES);
+    }
+
+    /** Busca la reserva y verifica que el usuario pueda verla (la de otro cliente es 404). */
+    public function obtenerAutorizada(int $id, Usuario $usuario, bool $bloquear = false): Reserva
+    {
+        $reserva = Reserva::query()->when($bloquear, fn ($q) => $q->lockForUpdate())->find($id);
+        if (! $reserva || ($usuario->rol === 'cliente' && $reserva->cliente_id !== $usuario->cliente?->id)) {
+            throw ErrorApp::noEncontrado('La reserva no existe.');
+        }
+
+        return $reserva;
+    }
+
+    // ---------- Cliente: crear y editar ----------
+
+    /** @param list<array{productoId: int, cantidad: int}> $items */
+    public function crear(Usuario $usuario, array $items, ?string $nota, ?CarbonImmutable $horaRetiro): Reserva
+    {
+        $clienteId = $this->exigirCliente($usuario);
+        $this->validarHoraRetiro($horaRetiro);
+
+        $reserva = DB::transaction(function () use ($usuario, $clienteId, $items, $nota, $horaRetiro) {
+            $this->cuentas->verificarLimite($clienteId);
+            $reserva = $this->insertarConCodigo([
+                'cliente_id' => $clienteId,
+                'estado' => ReglasReserva::PENDIENTE,
+                'nota' => $nota,
+                'hora_retiro' => $horaRetiro,
+                'vence_en' => $this->vencimiento($horaRetiro ?? now()),
+            ]);
+
+            $filas = [];
+            foreach (ReglasReserva::agruparItems($items) as ['productoId' => $productoId, 'cantidad' => $cantidad]) {
+                $producto = $this->stock->aplicarDelta(
+                    $productoId, -$cantidad, 'reserva', "reserva {$reserva->id}", $usuario->id, exigirActivo: true,
+                );
+                $filas[] = $this->filaItem($reserva, $productoId, $producto->nombre, $producto->precio, $cantidad);
+            }
+            ReservaItem::insert($filas);
+
+            return $reserva->load(self::RELACIONES);
+        });
+
+        $total = number_format(Dinero::numero(ReglasReserva::totalEnCentavos($reserva->items)), 2, '.', '');
+        $this->avisos->avisarAdmins(
+            'Nuevo pedido',
+            "{$reserva->cliente->nombre} reservó {$reserva->items->count()} producto(s) por \${$total}.",
+            ['tipo' => 'reserva_nueva', 'reservaId' => $reserva->id],
+        );
+
+        return $reserva;
+    }
+
+    /**
+     * Reemplaza los ítems y ajusta el stock por la diferencia.
+     *
+     * @param  list<array{productoId: int, cantidad: int}>  $items
+     * @param  array{nota?: ?string, horaRetiro?: ?CarbonImmutable}  $cambios  Lo omitido se conserva; null lo borra.
+     */
+    public function editar(int $id, Usuario $usuario, array $items, array $cambios): Reserva
+    {
+        $this->validarHoraRetiro($cambios['horaRetiro'] ?? null);
+
+        return DB::transaction(function () use ($id, $usuario, $items, $cambios) {
+            $reserva = $this->obtenerAutorizada($id, $usuario, bloquear: true);
+            if ($reserva->estado !== ReglasReserva::PENDIENTE) {
+                throw ErrorApp::conflicto('RESERVA_NO_EDITABLE', 'Solo se puede editar una reserva Pendiente.', ['estado' => $reserva->estado]);
+            }
+
+            $anteriores = $reserva->items()->get()->keyBy('producto_id');
+            $viejos = $anteriores->map(fn (ReservaItem $i) => ['productoId' => $i->producto_id, 'cantidad' => $i->cantidad])->all();
+            $productos = [];
+            foreach (ReglasReserva::calcularDiferencias($viejos, $items) as $productoId => $diferencia) {
+                $productos[$productoId] = $this->stock->aplicarDelta(
+                    $productoId, -$diferencia, 'edicion_reserva', "reserva {$id}", $usuario->id,
+                    exigirActivo: $diferencia > 0, // devolver stock siempre se permite
+                );
+            }
+
+            $filas = [];
+            foreach (ReglasReserva::agruparItems($items) as ['productoId' => $productoId, 'cantidad' => $cantidad]) {
+                // Los productos que ya estaban conservan el nombre y el precio copiados.
+                $fuente = $anteriores[$productoId] ?? $productos[$productoId];
+                $filas[] = $this->filaItem($reserva, $productoId, $fuente->nombre, $fuente->precio, $cantidad);
+            }
+            $reserva->items()->delete();
+            ReservaItem::insert($filas);
+
+            if (array_key_exists('nota', $cambios)) {
+                $reserva->nota = $cambios['nota'];
+            }
+            if (array_key_exists('horaRetiro', $cambios)) {
+                $reserva->hora_retiro = $cambios['horaRetiro'];
+            }
+            $reserva->vence_en = $this->vencimiento($reserva->hora_retiro ?? $reserva->creada_en);
+            $reserva->touch(); // guarda todo y marca la edición aunque solo cambien los ítems
+
+            return $reserva->load(self::RELACIONES);
+        });
+    }
+
+    // ---------- Administrador: avanzar ----------
+
+    /** Avanza un paso; `$esperado` confirma el destino que el administrador cree correcto. */
+    public function avanzar(int $id, Usuario $usuario, ?string $esperado = null): Reserva
+    {
+        $reserva = DB::transaction(function () use ($id, $usuario, $esperado) {
+            $reserva = $this->obtenerAutorizada($id, $usuario, bloquear: true);
+            $siguiente = ReglasReserva::SIGUIENTE[$reserva->estado] ?? null;
+            if ($siguiente === null || ($esperado !== null && $esperado !== $siguiente)) {
+                throw $this->transicionInvalida(
+                    "No se puede pasar de \"{$reserva->estado}\" a \"".($esperado ?? 'siguiente').'".',
+                    $reserva,
+                    ['siguientePermitido' => $siguiente],
+                );
+            }
+            $reserva->update(['estado' => $siguiente]);
+
+            return $reserva->load(self::RELACIONES);
+        });
+
+        if ($reserva->estado === ReglasReserva::LISTA) {
+            $this->avisos->avisarCliente(
+                $reserva->cliente_id,
+                'Tu pedido está listo',
+                "Tu reserva #{$reserva->id} está lista para retirar. Recuerda tu código.",
+                ['tipo' => 'reserva_lista', 'reservaId' => $reserva->id],
+            );
+        }
+
+        return $reserva;
+    }
+
+    // ---------- Cancelar ----------
+
+    public function cancelar(int $id, Usuario $usuario): Reserva
+    {
+        return DB::transaction(function () use ($id, $usuario) {
+            $reserva = $this->obtenerAutorizada($id, $usuario, bloquear: true);
+            if (! in_array($reserva->estado, ReglasReserva::ACTIVOS, true)) {
+                throw $this->transicionInvalida("La reserva ya está \"{$reserva->estado}\".", $reserva);
+            }
+            if ($usuario->rol === 'cliente' && ! in_array($reserva->estado, ReglasReserva::CANCELABLES_POR_CLIENTE, true)) {
+                throw $this->transicionInvalida('Tu pedido ya está listo: solo el administrador puede cancelarlo.', $reserva);
+            }
+            $reserva->update(['estado' => ReglasReserva::CANCELADA, 'cancelada_por' => $usuario->id]);
+            $this->devolverStock($reserva, 'cancelacion', $usuario->id);
+
+            return $reserva->load(self::RELACIONES);
+        });
+    }
+
+    // ---------- Vencimiento ----------
+
+    /**
+     * Vence las reservas activas cuyo plazo pasó: devuelve el stock y no genera cargo.
+     *
+     * Cada una va en su propia transacción: si una falla se registra y las demás siguen.
+     * Devuelve cuántas venció.
+     */
+    public function vencerExpiradas(): int
+    {
+        $ids = $this->expiradas()->orderBy('id')->pluck('id');
+
+        return $ids->filter(function (int $id) {
+            try {
+                return DB::transaction(fn () => $this->vencer($id));
+            } catch (Throwable $e) {
+                Log::error("[vencimiento] No se pudo vencer la reserva {$id}: {$e->getMessage()}");
+
+                return false;
+            }
+        })->count();
+    }
+
+    /** La condición se vuelve a comprobar con la fila bloqueada; si otra petición la tiene tomada, se salta. */
+    private function vencer(int $id): bool
+    {
+        $reserva = $this->expiradas()->whereKey($id)->lock('for update skip locked')->first();
+        if (! $reserva) {
+            return false;
+        }
+        $reserva->update(['estado' => ReglasReserva::VENCIDA]);
+        $this->devolverStock($reserva, 'vencimiento', null);
+
+        return true;
+    }
+
+    private function expiradas()
+    {
+        return Reserva::whereIn('estado', ReglasReserva::ACTIVOS)->where('vence_en', '<=', now());
+    }
+
+    /** Antes de consultar: un fallo al vencer no debe impedir ver las reservas. */
+    private function vencerSinFallar(): void
+    {
+        try {
+            $this->vencerExpiradas();
+        } catch (Throwable $e) {
+            Log::error("[vencimiento] Falló el vencimiento previo a la consulta: {$e->getMessage()}");
+        }
+    }
+
+    // ---------- Código de retiro ----------
+
+    /** Inserta con un código libre; si otra petición lo toma a la vez, reintenta con otro (savepoint). */
+    private function insertarConCodigo(array $datos): Reserva
+    {
+        $enUso = Reserva::whereIn('estado', ReglasReserva::ACTIVOS)->pluck('codigo')->flip()->all();
+        for ($intento = 0; $intento < self::INTENTOS_CODIGO; $intento++) {
+            $codigo = $this->elegirCodigo($enUso);
+            try {
+                return DB::transaction(fn () => Reserva::create($datos + ['codigo' => $codigo]));
+            } catch (PDOException $e) {
+                if (! $this->esCodigoRepetido($e)) {
+                    throw $this->sinDatos($e);
+                }
+                $enUso[$codigo] = true;
+            }
+        }
+        throw ErrorApp::conflicto('CODIGO_NO_DISPONIBLE', 'No se pudo generar un código de retiro. Intenta de nuevo.');
+    }
+
+    /** @param array<array-key, mixed> $enUso Códigos activos, como claves. */
+    protected function elegirCodigo(array $enUso): string
+    {
+        $codigo = ReglasReserva::generarCodigo();
+        for ($i = 0; isset($enUso[$codigo]) && $i < 50; $i++) {
+            $codigo = ReglasReserva::generarCodigo();
+        }
+
+        return $codigo;
+    }
+
+    /** Solo el índice del código: otra violación de unicidad es un error distinto. */
+    private function esCodigoRepetido(PDOException $e): bool
+    {
+        return ($e->errorInfo[0] ?? null) === '23505' && str_contains($e->errorInfo[2] ?? '', self::INDICE_CODIGO);
+    }
+
+    /** El mismo error sin los valores insertados: el mensaje original incluiría el código en el log. */
+    private function sinDatos(PDOException $e): QueryException
+    {
+        $estado = (string) ($e->errorInfo[0] ?? $e->getCode());
+        $previa = new PDOException("SQLSTATE[{$estado}]: no se pudo insertar la reserva (valores omitidos).");
+        $previa->errorInfo = [$estado, null, null];
+
+        return new QueryException(DB::getDefaultConnection(), 'insert into "reservas"', [], $previa);
+    }
+
+    // ---------- Auxiliares ----------
+
+    private function devolverStock(Reserva $reserva, string $motivo, ?int $usuarioId): void
+    {
+        foreach ($reserva->items()->get()->sortBy('producto_id') as $item) {
+            $this->stock->aplicarDelta($item->producto_id, $item->cantidad, $motivo, "reserva {$reserva->id}", $usuarioId);
+        }
+    }
+
+    private function filaItem(Reserva $reserva, int $productoId, string $nombre, float $precio, int $cantidad): array
+    {
+        return [
+            'reserva_id' => $reserva->id,
+            'producto_id' => $productoId,
+            'nombre' => $nombre,
+            'precio' => $precio,
+            'cantidad' => $cantidad,
+        ];
+    }
+
+    private function exigirCliente(Usuario $usuario): int
+    {
+        return $usuario->cliente?->id ?? throw ErrorApp::prohibido('Tu usuario no tiene un cliente asociado.');
+    }
+
+    private function validarHoraRetiro(?CarbonImmutable $horaRetiro): void
+    {
+        if ($horaRetiro && $horaRetiro->lt(now()->subSeconds(60))) {
+            throw ErrorApp::validacion('La hora de retiro no puede estar en el pasado.', codigo: 'HORA_RETIRO_INVALIDA');
+        }
+    }
+
+    private function vencimiento(CarbonInterface $desde): CarbonInterface
+    {
+        return $desde->copy()->addHours(config('manodura.reserva_horas_vencimiento'));
+    }
+
+    private function transicionInvalida(string $mensaje, Reserva $reserva, array $detalles = []): ErrorApp
+    {
+        return ErrorApp::conflicto('TRANSICION_INVALIDA', $mensaje, ['estadoActual' => $reserva->estado] + $detalles);
+    }
+}

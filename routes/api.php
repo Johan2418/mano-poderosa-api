@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ClienteController;
 use App\Http\Controllers\Api\CuentaController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\PushTokenController;
+use App\Http\Controllers\Api\ReservaController;
 use Illuminate\Support\Facades\Route;
 
 // Las rutas de la API se registran aquí (prefijo /api/v1).
@@ -44,6 +45,15 @@ Route::prefix('productos')->middleware('auth:sanctum')->controller(ProductoContr
         Route::post('{id}/imagen', 'imagen');
         Route::get('{id}/movimientos-stock', 'movimientosStock');
     });
+});
+
+Route::prefix('reservas')->middleware('auth:sanctum')->controller(ReservaController::class)->group(function () {
+    Route::get('/', 'index');
+    Route::get('{id}', 'show');
+    Route::post('/', 'store')->middleware('rol:cliente');
+    Route::put('{id}', 'update')->middleware('rol:cliente');
+    Route::post('{id}/avanzar', 'avanzar')->middleware('rol:admin');
+    Route::post('{id}/cancelar', 'cancelar');
 });
 
 Route::prefix('push-tokens')->middleware('auth:sanctum')->controller(PushTokenController::class)->group(function () {

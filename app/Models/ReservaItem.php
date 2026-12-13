@@ -11,4 +11,9 @@ class ReservaItem extends Model
     protected $table = 'reserva_items';
 
     protected $fillable = ['reserva_id', 'producto_id', 'nombre', 'precio', 'cantidad'];
+
+    protected function casts(): array
+    {
+        return ['precio' => 'float', 'cantidad' => 'integer'];
+    }
 }

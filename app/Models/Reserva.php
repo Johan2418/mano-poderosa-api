@@ -31,6 +31,7 @@ class Reserva extends Model
             'hora_retiro' => 'datetime',
             'vence_en' => 'datetime',
             'entregada_en' => 'datetime',
+            'monto_pagado' => 'float',
         ];
     }
 
@@ -41,6 +42,6 @@ class Reserva extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(ReservaItem::class, 'reserva_id');
+        return $this->hasMany(ReservaItem::class, 'reserva_id')->orderBy('id');
     }
 }
