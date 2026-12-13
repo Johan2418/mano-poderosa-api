@@ -16,7 +16,7 @@ class ReservaFactory extends Factory
         return [
             'cliente_id' => Cliente::factory(),
             'estado' => 'Pendiente',
-            'codigo' => fake()->numerify('####'),
+            'codigo' => fake()->unique()->numerify('####'),
             'vence_en' => now()->addDay(),
         ];
     }

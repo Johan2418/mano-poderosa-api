@@ -15,7 +15,6 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use PDO;
 use Tests\TestCase;
 
 class EsquemaTest extends TestCase
@@ -53,10 +52,13 @@ class EsquemaTest extends TestCase
 
     public function test_stock_negativo_es_rechazado(): void
     {
-        $this->assertThrows(
-            fn () => DB::transaction(fn () => Producto::factory()->create(['stock' => -1])),
-            QueryException::class,
-        );
+        try {
+            DB::transaction(fn () => Producto::factory()->create(['stock' => -1]));
+            $this->fail('Se esperaba que el stock negativo fuera rechazado.');
+        } catch (QueryException $e) {
+            // 23514 = check_violation
+            $this->assertSame('23514', $e->errorInfo[0]);
+        }
     }
 
     public function test_codigo_unico_solo_entre_reservas_activas(): void
@@ -115,17 +117,8 @@ class EsquemaTest extends TestCase
 
     public function test_fechas_en_utc_con_milisegundos(): void
     {
-        $zonaServidor = (new PDO(
-            sprintf('pgsql:host=%s;port=%s;dbname=%s', config('database.connections.pgsql.host'), config('database.connections.pgsql.port'), config('database.connections.pgsql.database')),
-            config('database.connections.pgsql.username'),
-            config('database.connections.pgsql.password'),
-        ))->query('show timezone')->fetchColumn();
-
         // La conexión fuerza UTC aunque el servidor use otra zona por defecto.
         $this->assertSame('UTC', DB::selectOne('show timezone')->TimeZone);
-        if ($zonaServidor !== 'UTC') {
-            $this->assertNotSame('UTC', $zonaServidor);
-        }
         $this->assertSame('UTC', date_default_timezone_get());
 
         $instante = Carbon::parse('2026-12-10T21:38:43.280Z');
