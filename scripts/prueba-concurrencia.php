@@ -1,30 +1,37 @@
 <?php
 
 /*
- * Comprueba contra una API en marcha que varias reservas simultáneas no venden de más:
- * con stock 1, cinco POST /reservas a la vez deben dar un 201, cuatro 409 y stock final 0.
+ * Comprueba contra una API en marcha dos casos con peticiones simultáneas:
+ *   1. Con stock 1, cinco clientes reservan a la vez: un 201, cuatro 409 y stock final 0.
+ *   2. Un cliente envía cinco veces la misma reserva con la misma claveIdempotencia: un 201, cuatro
+ *      200 con la misma reserva, y el stock se descuenta una sola vez.
  *
  * Uso (Git Bash):
  *   URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
  *     php scripts/prueba-concurrencia.php
  *
- * Crea un producto y cinco clientes de prueba (uno por reserva: las de un mismo cliente se
- * atienden en orden y no competirían por el stock). Al terminar cancela la reserva y desactiva
- * el producto; las cuentas "prueba-…@example.com" quedan registradas, así que conviene usar una
- * base de pruebas. Cada ejecución consume 6 de los 20 intentos de registro y login por IP cada
- * 15 minutos. Con `php artisan serve` las peticiones no son paralelas: usar el contenedor.
+ * Con `php artisan serve` las peticiones no son paralelas: usar el contenedor, o iniciar varios
+ * servidores sobre la misma base y separar sus direcciones con comas
+ * (URL_BASE=http://localhost:8001,http://localhost:8002,...): cada uno es un proceso distinto.
+ *
+ * Crea dos productos y seis clientes de prueba (en el caso 1, uno por reserva: las de un mismo
+ * cliente se atienden en orden y no competirían por el stock). Al terminar cancela las reservas y
+ * desactiva los productos; las cuentas "prueba-…@example.com" quedan registradas, así que conviene
+ * usar una base de pruebas. Cada ejecución consume 7 de los 20 intentos de registro y login por IP
+ * cada 15 minutos.
  */
 
 const SIMULTANEAS = 5;
 
 /** Prepara una petición JSON; se ejecuta con enviar() o junto a otras con enviarJuntas(). */
-function peticion(string $metodo, string $ruta, ?array $cuerpo = null, ?string $token = null): CurlHandle
+function peticion(string $metodo, string $ruta, ?array $cuerpo = null, ?string $token = null, int $servidor = 0): CurlHandle
 {
+    $servidores = explode(',', getenv('URL_BASE'));
     $cabeceras = ['Accept: application/json', 'Content-Type: application/json'];
     if ($token !== null) {
         $cabeceras[] = "Authorization: Bearer {$token}";
     }
-    $curl = curl_init(rtrim(getenv('URL_BASE'), '/').'/api/v1'.$ruta);
+    $curl = curl_init(rtrim(trim($servidores[$servidor % count($servidores)]), '/').'/api/v1'.$ruta);
     curl_setopt_array($curl, [
         CURLOPT_CUSTOMREQUEST => $metodo,
         CURLOPT_HTTPHEADER => $cabeceras,
@@ -85,44 +92,80 @@ foreach (['URL_BASE', 'PRUEBA_ADMIN_CORREO', 'PRUEBA_ADMIN_CLAVE'] as $variable)
     }
 }
 
+function crearProducto(string $nombre, int $stock, string $admin): int
+{
+    return enviar(201, 'POST', '/productos', ['nombre' => $nombre, 'precio' => 1, 'stock' => $stock], $admin)['producto']['id'];
+}
+
+/** Registra un cliente de prueba y devuelve su token. */
+function registrarCliente(string $marca, int $numero): string
+{
+    return enviar(201, 'POST', '/auth/registro', [
+        'nombre' => "Prueba {$numero}",
+        'correo' => "prueba-{$marca}-{$numero}@example.com",
+        'clave' => bin2hex(random_bytes(12)),
+        'telefono' => (string) random_int(10 ** 13, 10 ** 14 - 1),
+    ])['token'];
+}
+
+/** Lee el stock final, cancela las reservas creadas y retira el producto del catálogo. */
+function cerrar(int $producto, array $resultados, string $admin): int
+{
+    $stock = enviar(200, 'GET', "/productos/{$producto}", token: $admin)['producto']['stock'];
+    foreach ($resultados as $i => [$estado, $cuerpo]) {
+        echo '  Petición '.($i + 1).": {$estado} ".($cuerpo['error']['codigo'] ?? 'reserva '.($cuerpo['reserva']['id'] ?? '?')).PHP_EOL;
+        if ($estado === 201) {
+            enviar(200, 'POST', "/reservas/{$cuerpo['reserva']['id']}/cancelar", token: $admin);
+        }
+    }
+    enviar(200, 'DELETE', "/productos/{$producto}", token: $admin);
+    echo "  Stock final: {$stock}".PHP_EOL;
+
+    return $stock;
+}
+
+function informar(bool $correcto): bool
+{
+    echo '  '.($correcto ? 'CORRECTO' : 'FALLÓ').PHP_EOL;
+
+    return $correcto;
+}
+
 $admin = enviar(200, 'POST', '/auth/login', [
     'correo' => getenv('PRUEBA_ADMIN_CORREO'),
     'clave' => getenv('PRUEBA_ADMIN_CLAVE'),
 ])['token'];
-
 $marca = date('YmdHis').random_int(100, 999);
-$producto = enviar(201, 'POST', '/productos', [
-    'nombre' => "Prueba de concurrencia {$marca}", 'precio' => 1, 'stock' => 1,
-], $admin)['producto']['id'];
 
-$reservas = [];
-for ($i = 1; $i <= SIMULTANEAS; $i++) {
-    $cliente = enviar(201, 'POST', '/auth/registro', [
-        'nombre' => "Prueba {$i}",
-        'correo' => "prueba-{$marca}-{$i}@example.com",
-        'clave' => bin2hex(random_bytes(12)),
-        'telefono' => (string) random_int(10 ** 13, 10 ** 14 - 1),
-    ])['token'];
-    $reservas[] = peticion('POST', '/reservas', ['items' => [['productoId' => $producto, 'cantidad' => 1]]], $cliente);
+echo 'Caso 1: la última unidad, '.SIMULTANEAS.' clientes'.PHP_EOL;
+$producto = crearProducto("Prueba de stock {$marca}", 1, $admin);
+$peticiones = [];
+for ($i = 0; $i < SIMULTANEAS; $i++) {
+    $peticiones[] = peticion(
+        'POST', '/reservas', ['items' => [['productoId' => $producto, 'cantidad' => 1]]], registrarCliente($marca, $i + 1), $i,
+    );
 }
-
-$resultados = enviarJuntas($reservas);
-$stock = enviar(200, 'GET', "/productos/{$producto}", token: $admin)['producto']['stock'];
-
+$resultados = enviarJuntas($peticiones);
+$stock = cerrar($producto, $resultados, $admin);
 $creadas = array_filter($resultados, fn (array $r) => $r[0] === 201);
 $sinStock = array_filter($resultados, fn (array $r) => $r[0] === 409 && ($r[1]['error']['codigo'] ?? null) === 'STOCK_INSUFICIENTE');
+$caso1 = informar(count($creadas) === 1 && count($sinStock) === SIMULTANEAS - 1 && $stock === 0);
 
-foreach ($resultados as $i => [$estado, $cuerpo]) {
-    echo 'Reserva '.($i + 1).": {$estado} ".($cuerpo['error']['codigo'] ?? 'creada').PHP_EOL;
+echo 'Caso 2: la misma claveIdempotencia, '.SIMULTANEAS.' veces'.PHP_EOL;
+$producto = crearProducto("Prueba de clave {$marca}", 10, $admin);
+$cliente = registrarCliente($marca, SIMULTANEAS + 1);
+$cuerpo = [
+    'items' => [['productoId' => $producto, 'cantidad' => 1]],
+    'claveIdempotencia' => vsprintf('%s%s-%s-4%.3s-a%.3s-%s%s%s', str_split(bin2hex(random_bytes(16)), 4)),
+];
+$peticiones = [];
+for ($i = 0; $i < SIMULTANEAS; $i++) {
+    $peticiones[] = peticion('POST', '/reservas', $cuerpo, $cliente, $i);
 }
-echo "Stock final: {$stock}".PHP_EOL;
+$resultados = enviarJuntas($peticiones);
+$stock = cerrar($producto, $resultados, $admin);
+$estados = array_count_values(array_column($resultados, 0));
+$ids = array_unique(array_map(fn (array $r) => $r[1]['reserva']['id'] ?? null, $resultados));
+$caso2 = informar(($estados[201] ?? 0) === 1 && ($estados[200] ?? 0) === SIMULTANEAS - 1 && count($ids) === 1 && $stock === 9);
 
-// Limpieza: deja de apartar el producto y lo retira del catálogo.
-foreach ($creadas as [, $cuerpo]) {
-    enviar(200, 'POST', "/reservas/{$cuerpo['reserva']['id']}/cancelar", token: $admin);
-}
-enviar(200, 'DELETE', "/productos/{$producto}", token: $admin);
-
-$correcto = count($creadas) === 1 && count($sinStock) === SIMULTANEAS - 1 && $stock === 0;
-echo ($correcto ? 'CORRECTO' : 'FALLÓ').': '.count($creadas).' creada(s), '.count($sinStock).' sin stock.'.PHP_EOL;
-exit($correcto ? 0 : 1);
+exit($caso1 && $caso2 ? 0 : 1);
