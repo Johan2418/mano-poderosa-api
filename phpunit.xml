@@ -31,6 +31,19 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <!-- Valores de los que dependen las pruebas: un .env local distinto no debe cambiarlas. -->
+        <env name="APP_DEBUG" value="true"/>
+        <env name="APP_LOCALE" value="es"/>
+        <env name="ADMIN_CORREO" value="admin@mitienda.com"/>
+        <env name="ADMIN_CLAVE" value=""/>
+        <env name="ADMIN_NOMBRE" value="Administrador"/>
+        <env name="SEMBRAR_DEMO" value="false"/>
+        <env name="RESERVA_HORAS_VENCIMIENTO" value="24"/>
+        <env name="LIMITE_CREDITO_DEFECTO" value="50"/>
+        <env name="INTERVALO_VENCIMIENTO_MINUTOS" value="5"/>
+        <env name="LIMITE_INTENTOS_AUTH" value="20"/>
+        <env name="EXPO_ACCESS_TOKEN" value=""/>
+        <env name="SANCTUM_TOKEN_PREFIX" value=""/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>
