@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ClienteController;
+use App\Http\Controllers\Api\CuentaController;
 use App\Http\Controllers\Api\ProductoController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +18,17 @@ Route::prefix('auth')->group(function () {
 Route::post('archivos', [ArchivoController::class, 'store'])->middleware('auth:sanctum');
 // Fuera de auth:sanctum: los archivos públicos se descargan sin token.
 Route::get('archivos/{id}', [ArchivoController::class, 'show']);
+
+Route::get('cuenta', [CuentaController::class, 'show'])->middleware(['auth:sanctum', 'rol:cliente']);
+
+Route::prefix('clientes')->middleware(['auth:sanctum', 'rol:admin'])->controller(ClienteController::class)->group(function () {
+    Route::get('/', 'index');
+    Route::post('/', 'store');
+    Route::get('{id}', 'show');
+    Route::patch('{id}/limite-credito', 'limiteCredito');
+    Route::post('{id}/cargos', 'cargo');
+    Route::post('{id}/ajustes', 'ajuste');
+});
 
 Route::prefix('productos')->middleware('auth:sanctum')->controller(ProductoController::class)->group(function () {
     Route::get('/', 'index');

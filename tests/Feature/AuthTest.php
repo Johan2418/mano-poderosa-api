@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Cliente;
 use App\Models\Usuario;
+use App\Services\CuentasServicio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
@@ -210,6 +211,22 @@ class AuthTest extends TestCase
 
         $this->assertSame($res->json('usuario.id'), $mostrador->fresh()->usuario_id);
         $this->assertSame(1, Cliente::count());
+    }
+
+    public function test_el_cliente_vinculado_ve_en_su_cuenta_la_deuda_heredada(): void
+    {
+        $mostrador = Cliente::factory()->create(['nombre' => 'Don Pepe', 'telefono' => '0995551234']);
+        $this->app->make(CuentasServicio::class)->anotar($mostrador->id, 'cargo', 7.5, 'manual', null, 'Fiado previo', null);
+
+        $token = $this->postJson('/api/v1/auth/registro', [
+            'nombre' => 'José', 'correo' => 'pepe@prueba.com', 'clave' => '123456', 'telefono' => '099 555 1234',
+        ])->assertCreated()->assertJsonPath('clienteVinculado', true)->json('token');
+
+        $cuenta = $this->withToken($token)->getJson('/api/v1/cuenta')->assertOk();
+        $this->assertSame($mostrador->id, $cuenta->json('cliente.id'));
+        $this->assertSame(7.5, $cuenta->json('deuda'));
+        $this->assertSame(['cargo'], array_column($cuenta->json('movimientos'), 'tipo'));
+        $this->assertSame('Fiado previo', $cuenta->json('movimientos.0.descripcion'));
     }
 
     public function test_telefono_ya_vinculado_devuelve_409_telefono_en_uso(): void

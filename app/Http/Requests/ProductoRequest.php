@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Dinero;
 use Illuminate\Foundation\Http\FormRequest;
 
 /** Campos que comparten crear y actualizar un producto (PATCH: solo se validan los enviados). */
@@ -52,7 +53,7 @@ abstract class ProductoRequest extends FormRequest
     /** Redondea a 2 decimales como `Math.round(n * 100) / 100` de Node. */
     public static function redondear(float $valor): float
     {
-        return floor($valor * 100 + 0.5) / 100;
+        return Dinero::redondear($valor);
     }
 
     /** Mayor que 0 después de redondear y dentro de NUMERIC(12,2). */
