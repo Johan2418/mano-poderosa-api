@@ -8,3 +8,6 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command(VencerReservas::class)
     ->cron(VencerReservas::expresionCron(config('manodura.intervalo_vencimiento_minutos')))
     ->withoutOverlapping(10);
+
+// Borra los tokens que vencieron hace más de un día (duran 7, ver config/sanctum.php).
+Schedule::command('sanctum:prune-expired --hours=24')->daily();

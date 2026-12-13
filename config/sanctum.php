@@ -25,6 +25,9 @@ return [
         // Sanctum::currentRequestHost(),
     ))),
 
+    // Sin /sanctum/csrf-cookie: la API solo usa tokens Bearer.
+    'routes' => false,
+
     /*
     |--------------------------------------------------------------------------
     | Sanctum Guards

@@ -75,6 +75,13 @@ class InfraestructuraTest extends TestCase
             ->assertHeader('Access-Control-Allow-Origin', '*');
     }
 
+    public function test_sanctum_no_publica_su_ruta_de_cookies(): void
+    {
+        $this->getJson('/sanctum/csrf-cookie')
+            ->assertNotFound()
+            ->assertJsonPath('error.codigo', 'RUTA_NO_ENCONTRADA');
+    }
+
     public function test_error_interno_no_expone_detalles(): void
     {
         config(['app.debug' => false]);

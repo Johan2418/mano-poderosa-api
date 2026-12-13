@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Cliente;
 use App\Models\Usuario;
 use App\Services\CuentasServicio;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Http\Request;
@@ -471,5 +473,23 @@ class AuthTest extends TestCase
         $desdeProxy('4.4.4.4, 203.0.113.9')->assertStatus(429);
         // Otro cliente real detrás del mismo proxy no se ve afectado.
         $desdeProxy('4.4.4.4, 203.0.113.77')->assertUnauthorized();
+    }
+
+    public function test_los_tokens_vencidos_se_borran_a_diario(): void
+    {
+        $usuario = $this->usuarioConClave('a@b.com', 'secreta1');
+        // Duran 7 días y se borran 24 horas después de vencer.
+        foreach (['vigente' => 6, 'reciente' => 7.5, 'viejo' => 8.5] as $nombre => $dias) {
+            $usuario->createToken($nombre)->accessToken->forceFill(['created_at' => now()->subHours((int) ($dias * 24))])->save();
+        }
+
+        $evento = collect($this->app->make(Schedule::class)->events())
+            ->first(fn (Event $e) => str_contains((string) $e->command, 'sanctum:prune-expired'));
+        $this->assertNotNull($evento, 'La limpieza de tokens no está programada.');
+        $this->assertSame('0 0 * * *', $evento->expression);
+        $this->assertStringContainsString('--hours=24', $evento->command);
+
+        $this->artisan('sanctum:prune-expired --hours=24')->assertSuccessful();
+        $this->assertEqualsCanonicalizing(['vigente', 'reciente'], $usuario->tokens()->pluck('name')->all());
     }
 }
