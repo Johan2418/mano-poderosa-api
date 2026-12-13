@@ -14,6 +14,7 @@ Requisitos: PHP 8.4 con `pdo_pgsql`, `mbstring`, `openssl`, `curl` y `fileinfo`;
 
 ```bash
 composer install
+createdb manodura             # base de desarrollo; el mismo nombre va en DB_DATABASE
 cp .env.example .env          # completar DB_* y ADMIN_CLAVE
 php artisan key:generate
 php artisan migrate --seed    # tablas, administrador y 5 productos iniciales
@@ -45,7 +46,8 @@ php artisan test
 | `APP_KEY` | Sí | — | Clave de cifrado. Se genera con `php artisan key:generate --show`. |
 | `DB_URL` | En el contenedor | — | Cadena de PostgreSQL. Reemplaza a las demás `DB_*`. |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Si no hay `DB_URL` | ver `.env.example` | Conexión en desarrollo. |
-| `DB_SSLMODE` | No | `prefer` | `require` en producción. |
+| `DB_SSLMODE` | No | `prefer` | `verify-full` en producción: cifra y verifica el certificado. En desarrollo no hace falta TLS. |
+| `DB_SSLROOTCERT` | No | — | `system` en producción: usa las autoridades del sistema. Requiere libpq 16 o posterior (la imagen trae la 17) y `verify-full`. |
 | `ADMIN_CORREO`, `ADMIN_CLAVE` | En producción | — | Administrador inicial. En producción la clave exige 12 caracteres, con letras y números. |
 | `ADMIN_NOMBRE` | No | `Administrador` | Nombre del administrador inicial. |
 | `APP_ENV`, `APP_DEBUG` | En producción | `production`, `false` | Con `APP_DEBUG=true` se exponen detalles de errores. |
@@ -53,14 +55,14 @@ php artisan test
 | `CACHE_STORE` | No | `database` | Límite de intentos y bloqueo del programador; usa tablas de las migraciones. |
 | `SESSION_DRIVER`, `QUEUE_CONNECTION` | No | `array`, `sync` | La API no usa sesiones ni colas. |
 | `PORT` | No | `10000` | Puerto de Apache en el contenedor. Render lo define. |
-| `SEMBRAR_DEMO` | No | `false` | Crea clientes demo con una clave conocida. **Nunca activarla en producción.** |
+| `SEMBRAR_DEMO` | No | `false` | Crea clientes demo con una clave conocida. En producción el arranque falla si está en `true`. |
 | `RESERVA_HORAS_VENCIMIENTO` | No | `24` | Plazo para retirar. |
 | `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
 | `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
 | `LIMITE_INTENTOS_AUTH` | No | `20` | Intentos de login y registro por IP cada 15 minutos. |
 | `EXPO_ACCESS_TOKEN` | No | — | Solo si la cuenta de Expo exige token para enviar avisos. |
 
-El administrador se crea **solo si su correo no existe**: cambiar `ADMIN_CLAVE` después no cambia la clave guardada.
+El administrador se crea **solo si su correo no existe**: cambiar `ADMIN_CLAVE` después no cambia la clave guardada. Si ese correo ya es de una cuenta de cliente, el sembrado (y el arranque del contenedor) falla: no la convierte en administrador.
 
 ## Docker
 
@@ -87,7 +89,7 @@ URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
 Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al nuevo.
 
 1. **Repositorio.** Subir este proyecto a GitHub o GitLab. Antes, `git ls-files | grep .env` solo debe mostrar `.env.example`.
-2. **Neon.** Crear un proyecto nuevo, en una región cercana a la de Render (`oregon` en `render.yaml`). En **Connect**, **desactivar "Connection pooling"** y copiar la cadena **directa**: el host no lleva `-pooler` y termina en `?sslmode=require`. Las migraciones necesitan la conexión directa.
+2. **Neon.** Crear un proyecto nuevo, en una región cercana a la de Render (`oregon` en `render.yaml`). En **Connect**, **desactivar "Connection pooling"** y copiar la cadena **directa**: el host no lleva `-pooler`. Las migraciones necesitan la conexión directa. **Quitar todo desde el `?`** (`?sslmode=require…`): ese valor reemplaza a `DB_SSLMODE`, y con `DB_SSLROOTCERT=system` el arranque falla con `weak sslmode "require"`.
 3. **Clave de la aplicación.** Ejecutar `php artisan key:generate --show` y guardar el resultado completo, con `base64:`. Debe ser distinta de la local.
 4. **Render.** **New → Blueprint** y elegir el repositorio. Se crea un servicio **nuevo**, `mano-dura-api-laravel`; no reutilizar el del backend Node.
 5. **Secretos.** Render pide los valores marcados `sync: false`:
@@ -95,7 +97,7 @@ Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al n
    | Variable | Valor |
    |---|---|
    | `APP_KEY` | La del paso 3. |
-   | `DB_URL` | La cadena directa del paso 2. |
+   | `DB_URL` | La cadena directa del paso 2, sin `?sslmode=…`. |
    | `ADMIN_CORREO` | Correo del administrador. |
    | `ADMIN_CLAVE` | Mínimo 12 caracteres, con letras y números. |
    | `EXPO_ACCESS_TOKEN` | Vacío si no se usa. |
@@ -103,7 +105,7 @@ Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al n
    Render solo los pide al crear el Blueprint; después se cambian en **Environment**.
 6. **Comprobar.** `GET https://<servicio>/salud` → `200`. Luego iniciar sesión desde Postman con `baseUrl` = `https://<servicio>`.
 7. **IP del cliente.** Hacer la comprobación de la sección siguiente.
-8. **App móvil.** Cambiar la URL base a `https://<servicio>/api/v1` y avisar a los usuarios que deben registrarse de nuevo.
+8. **App móvil.** Cambiar la URL base (`EXPO_PUBLIC_API_URL`) a `https://<servicio>`, **sin** `/api/v1`: la app lo agrega sola. Avisar a los usuarios que deben registrarse de nuevo.
 
 ### Pendiente de confirmar al publicar: IP del cliente
 
@@ -127,5 +129,6 @@ Si falla el paso 2 o el 3, hay que ajustar `trustProxies` antes de abrir el serv
 Consultados en diciembre de 2026; revisarlos antes de publicar ([Render](https://render.com/docs/free), [Neon](https://neon.com/docs/introduction/plans)).
 
 - **Render:** el servicio se duerme tras 15 minutos sin tráfico y tarda cerca de un minuto en volver; 750 horas al mes por espacio de trabajo; sin disco persistente ni Shell.
-- **Neon:** 1 GB por proyecto (incluye fotos y comprobantes), 100 horas de cómputo (CU-hora) y 5 GB de salida al mes. La base se suspende tras 5 minutos sin uso.
+- **Neon:** 1 GB por proyecto (incluye fotos y comprobantes), 100 horas de cómputo (CU-hora) y 5 GB de salida al mes. La base se suspende tras 5 minutos sin uso, pero **mientras el servicio esté despierto normalmente no se suspende**: la comprobación de salud y el vencimiento periódico la consultan. Mantener el servicio despierto todo el mes puede agotar las horas de cómputo.
+- **Cada publicación corta las peticiones en curso:** al detener el contenedor anterior, Apache no espera a que terminen. Conviene publicar con poco tráfico.
 - Mientras el servicio duerme no corre el vencimiento periódico. No afecta los datos: las reservas vencidas también se procesan al consultarlas.

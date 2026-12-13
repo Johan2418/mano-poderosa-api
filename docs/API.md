@@ -21,6 +21,8 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 | Id no numérico en la URL | 404 `RUTA_NO_ENCONTRADA` (Node: 400 `VALIDACION`). |
 | Token de sesión | Formato opaco en vez de JWT. Los tokens del backend Node no sirven aquí. |
 | Token de un usuario que ya no existe | 401 `NO_AUTENTICADO` con el mensaje genérico de token inválido. |
+| `GET /archivos/{id}` con un token inválido o vencido | Se trata como sin token: 200 si el archivo es público, 404 `NO_ENCONTRADO` si es privado (Node: 401). |
+| Cuerpo JSON que no es objeto ni arreglo (`5`, `"texto"`, `null`) | 400 `VALIDACION`, como si faltaran los campos (Node: 400 `JSON_INVALIDO`). |
 | `clave` con solo espacios en el login | 400 `VALIDACION`. |
 | Textos con el carácter nulo (`\u0000`) | 400 `VALIDACION`. |
 | `""` en campos opcionales (`imagenUrl`, `horaRetiro`, `nota`, `limiteCredito`…) | Equivale a `null`. |
