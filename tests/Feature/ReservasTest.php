@@ -143,7 +143,7 @@ class ReservasTest extends TestCase
         Http::assertSent(function (Request $peticion) use ($r) {
             $this->assertSame([[
                 'to' => 'ExponentPushToken[admin-1]',
-                'sound' => 'default',
+                'sound' => 'default', 'channelId' => 'default',
                 'title' => 'Nuevo pedido',
                 'body' => 'Ana reservó 2 producto(s) por $6.10.',
                 'data' => ['tipo' => 'reserva_nueva', 'reservaId' => $r['id']],
@@ -410,7 +410,7 @@ class ReservasTest extends TestCase
         Http::assertSent(function (Request $peticion) use ($id) {
             $this->assertSame([[
                 'to' => 'ExponentPushToken[cliente-1]',
-                'sound' => 'default',
+                'sound' => 'default', 'channelId' => 'default',
                 'title' => 'Tu pedido está listo',
                 'body' => "Tu reserva #$id está lista para retirar. Recuerda tu código.",
                 'data' => ['tipo' => 'reserva_lista', 'reservaId' => $id],

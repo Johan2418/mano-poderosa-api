@@ -121,7 +121,7 @@ class PushTest extends TestCase
             && $p->method() === 'POST'
             && json_decode($p->body(), true) === [[
                 'to' => 'ExponentPushToken[admin]',
-                'sound' => 'default',
+                'sound' => 'default', 'channelId' => 'default',
                 'title' => 'Nuevo pedido',
                 'body' => 'Ana hizo un pedido',
                 'data' => ['tipo' => 'reserva', 'id' => 7],

@@ -52,6 +52,8 @@ class AvisosServicio
             $mensajes = array_map(fn ($to) => [
                 'to' => $to,
                 'sound' => 'default',
+                // Canal de Android que crea la app (src/services/notificaciones.js).
+                'channelId' => 'default',
                 'title' => $titulo,
                 'body' => $cuerpo,
                 // Objeto, no lista: un arreglo vacío se serializaría como [].

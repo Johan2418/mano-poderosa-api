@@ -96,7 +96,7 @@ class PagosTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(function (Request $peticion) use ($to, $titulo, $cuerpo, $datos) {
             $this->assertSame([[
-                'to' => $to, 'sound' => 'default', 'title' => $titulo, 'body' => $cuerpo, 'data' => $datos,
+                'to' => $to, 'sound' => 'default', 'channelId' => 'default', 'title' => $titulo, 'body' => $cuerpo, 'data' => $datos,
             ]], json_decode($peticion->body(), true));
 
             return true;
