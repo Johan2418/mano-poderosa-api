@@ -8,7 +8,9 @@ use App\Models\Usuario;
 use App\Services\ArchivosServicio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\SubeArchivos;
 use Tests\TestCase;
 
@@ -32,12 +34,12 @@ class ArchivosTest extends TestCase
         return '%PDF-'.str_repeat('a', $tamano - 5);
     }
 
-    private function subir(UploadedFile $archivo): \Illuminate\Testing\TestResponse
+    private function subir(UploadedFile $archivo): TestResponse
     {
         return $this->enviar(['archivo' => $archivo]);
     }
 
-    private function enviar(array $archivos, array $campos = []): \Illuminate\Testing\TestResponse
+    private function enviar(array $archivos, array $campos = []): TestResponse
     {
         return $this->enviarMultipart('/api/v1/archivos', $archivos, $campos);
     }
@@ -90,7 +92,7 @@ class ArchivosTest extends TestCase
         $this->getJson("/api/v1/archivos/$archivo->id")->assertNotFound();
 
         // El dueño, con su propio token (el guard recuerda al usuario anterior).
-        \Illuminate\Support\Facades\Auth::forgetGuards();
+        Auth::forgetGuards();
         $this->withToken($dueno->createToken('app')->plainTextToken)->get("/api/v1/archivos/$archivo->id")->assertOk();
     }
 
