@@ -1,10 +1,12 @@
 <?php
 
 /*
- * Comprueba contra una API en marcha dos casos con peticiones simultáneas:
+ * Comprueba contra una API en marcha tres casos con peticiones simultáneas:
  *   1. Con stock 1, cinco clientes reservan a la vez: un 201, cuatro 409 y stock final 0.
  *   2. Un cliente envía cinco veces la misma reserva con la misma claveIdempotencia: un 201, cuatro
  *      200 con la misma reserva, y el stock se descuenta una sola vez.
+ *   3. Con stock 10, cinco reservas y cinco salidas de stock (2 unidades cada una) a la vez: se
+ *      aceptan exactamente 5, el stock final es 0 y cada cambio aceptado está en el historial.
  *
  * Uso (Git Bash):
  *   URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
@@ -17,8 +19,7 @@
  * Crea dos productos y seis clientes de prueba (en el caso 1, uno por reserva: las de un mismo
  * cliente se atienden en orden y no competirían por el stock). Al terminar cancela las reservas y
  * desactiva los productos; las cuentas "prueba-…@example.com" quedan registradas, así que conviene
- * usar una base de pruebas. Cada ejecución consume 7 de los 20 intentos de registro y login por IP
- * cada 15 minutos.
+ * usar una base de pruebas. Cada ejecución hace 7 registros o inicios de sesión desde la misma IP.
  */
 
 const SIMULTANEAS = 5;
@@ -113,7 +114,7 @@ function cerrar(int $producto, array $resultados, string $admin): int
 {
     $stock = enviar(200, 'GET', "/productos/{$producto}", token: $admin)['producto']['stock'];
     foreach ($resultados as $i => [$estado, $cuerpo]) {
-        echo '  Petición '.($i + 1).": {$estado} ".($cuerpo['error']['codigo'] ?? 'reserva '.($cuerpo['reserva']['id'] ?? '?')).PHP_EOL;
+        echo '  Petición '.($i + 1).": {$estado} ".($cuerpo['error']['codigo'] ?? (isset($cuerpo['reserva']) ? "reserva {$cuerpo['reserva']['id']}" : 'salida de stock')).PHP_EOL;
         if ($estado === 201) {
             enviar(200, 'POST', "/reservas/{$cuerpo['reserva']['id']}/cancelar", token: $admin);
         }
@@ -139,11 +140,11 @@ $marca = date('YmdHis').random_int(100, 999);
 
 echo 'Caso 1: la última unidad, '.SIMULTANEAS.' clientes'.PHP_EOL;
 $producto = crearProducto("Prueba de stock {$marca}", 1, $admin);
+$clientes = [];
 $peticiones = [];
 for ($i = 0; $i < SIMULTANEAS; $i++) {
-    $peticiones[] = peticion(
-        'POST', '/reservas', ['items' => [['productoId' => $producto, 'cantidad' => 1]]], registrarCliente($marca, $i + 1), $i,
-    );
+    $clientes[] = registrarCliente($marca, $i + 1);
+    $peticiones[] = peticion('POST', '/reservas', ['items' => [['productoId' => $producto, 'cantidad' => 1]]], $clientes[$i], $i);
 }
 $resultados = enviarJuntas($peticiones);
 $stock = cerrar($producto, $resultados, $admin);
@@ -168,4 +169,24 @@ $estados = array_count_values(array_column($resultados, 0));
 $ids = array_unique(array_map(fn (array $r) => $r[1]['reserva']['id'] ?? null, $resultados));
 $caso2 = informar(($estados[201] ?? 0) === 1 && ($estados[200] ?? 0) === SIMULTANEAS - 1 && count($ids) === 1 && $stock === 9);
 
-exit($caso1 && $caso2 ? 0 : 1);
+echo 'Caso 3: '.SIMULTANEAS.' reservas y '.SIMULTANEAS.' salidas de stock a la vez'.PHP_EOL;
+$producto = crearProducto("Prueba de salidas {$marca}", 10, $admin);
+$peticiones = [];
+for ($i = 0; $i < SIMULTANEAS; $i++) {
+    // Intercaladas, y cada una a un servidor distinto.
+    $peticiones[] = peticion('POST', '/reservas', ['items' => [['productoId' => $producto, 'cantidad' => 2]]], $clientes[$i], 2 * $i);
+    $peticiones[] = peticion('POST', "/productos/{$producto}/salida", ['cantidad' => 2, 'nota' => 'Prueba de concurrencia'], $admin, 2 * $i + 1);
+}
+$resultados = enviarJuntas($peticiones);
+$historial = enviar(200, 'GET', "/productos/{$producto}/movimientos-stock", token: $admin)['movimientos'];
+$stock = cerrar($producto, $resultados, $admin);
+$aceptadas = array_filter($resultados, fn (array $r) => in_array($r[0], [200, 201], true));
+$rechazadas = array_filter($resultados, fn (array $r) => $r[0] === 409 && ($r[1]['error']['codigo'] ?? null) === 'STOCK_INSUFICIENTE');
+$cambios = array_filter($historial, fn (array $m) => $m['motivo'] !== 'alta');
+$caso3 = informar(
+    count($aceptadas) === 5 && count($rechazadas) === 2 * SIMULTANEAS - 5 && $stock === 0
+    && count($cambios) === 5 && array_sum(array_column($cambios, 'delta')) === -10
+    && min(array_column($historial, 'stockResultante')) >= 0,
+);
+
+exit($caso1 && $caso2 && $caso3 ? 0 : 1);

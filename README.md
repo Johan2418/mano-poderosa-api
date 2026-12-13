@@ -116,10 +116,11 @@ Al iniciar, el contenedor comprueba las variables, migra, siembra lo que falte y
 
 ### Prueba de concurrencia
 
-Con peticiones simultáneas, comprueba dos casos:
+Con peticiones simultáneas, comprueba tres casos:
 
 1. Cinco clientes reservan la última unidad: un `201`, cuatro `409` y stock final 0.
 2. Un cliente envía cinco veces la misma reserva con la misma `claveIdempotencia`: un `201`, cuatro `200` con la misma reserva, y el stock se descuenta una sola vez.
+3. Con stock 10, cinco reservas y cinco salidas de stock de 2 unidades llegan a la vez: se aceptan exactamente cinco, el stock final es 0 (nunca negativo) y el historial registra cada cambio aceptado.
 
 Usar una base de pruebas: deja registradas seis cuentas `prueba-…@example.com`.
 
@@ -128,7 +129,7 @@ URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
   php scripts/prueba-concurrencia.php
 ```
 
-`php artisan serve` atiende de a una petición. Sin Docker, iniciar cinco servidores en otros puertos (`php artisan serve --port=8001`, `8002`…) y separarlos con comas: `URL_BASE=http://localhost:8001,http://localhost:8002,…`.
+`php artisan serve` atiende de a una petición. Sin Docker, iniciar diez servidores en otros puertos (`php artisan serve --port=8001`, `8002`…) y separarlos con comas: `URL_BASE=http://localhost:8001,http://localhost:8002,…`. El caso 3 envía diez peticiones a la vez, una a cada servidor.
 
 ## Publicación (Neon y Render)
 
