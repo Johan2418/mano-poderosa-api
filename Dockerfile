@@ -22,8 +22,10 @@ COPY docker/puertos.conf /etc/apache2/ports.conf
 
 WORKDIR /var/www/html
 COPY --from=dependencias /app ./
-# El código queda de solo lectura; Laravel solo escribe en estas dos carpetas.
-RUN chown -R www-data:www-data storage bootstrap/cache
+# El código queda de solo lectura (la imagen base deja esta carpeta abierta a todos);
+# Laravel solo escribe en storage y bootstrap/cache.
+RUN chown root:root . && chmod 755 . \
+    && chown -R www-data:www-data storage bootstrap/cache
 
 # Render define PORT (10000 por defecto). Con un puerto alto, Apache no necesita root.
 ENV PORT=10000
