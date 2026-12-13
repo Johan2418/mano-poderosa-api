@@ -1,0 +1,57 @@
+# Blueprint de Render (https://render.com/docs/blueprint-spec).
+# Servicio NUEVO: no reemplaza ni modifica el del backend Node (mano-dura-api).
+# En el plan free no hay preDeployCommand ni Shell: migraciones y sembrado (ambos
+# idempotentes) corren en docker/inicio.sh al iniciar.
+services:
+  - type: web
+    name: mano-dura-api-laravel
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /salud
+    envVars:
+      - key: APP_NAME
+        value: Mano Dura
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+      - key: DB_CONNECTION
+        value: pgsql
+      # Conexión directa de Neon (sin "-pooler").
+      - key: DB_URL
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+      # Sin disco persistente: la caché usa tablas que crean las migraciones.
+      - key: CACHE_STORE
+        value: database
+      - key: SESSION_DRIVER
+        value: array
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: ADMIN_CORREO
+        sync: false
+      - key: ADMIN_CLAVE
+        sync: false
+      - key: ADMIN_NOMBRE
+        value: Administrador
+      - key: SEMBRAR_DEMO
+        value: "false"
+      - key: RESERVA_HORAS_VENCIMIENTO
+        value: "24"
+      - key: LIMITE_CREDITO_DEFECTO
+        value: "50"
+      - key: INTERVALO_VENCIMIENTO_MINUTOS
+        value: "5"
+      - key: LIMITE_INTENTOS_AUTH
+        value: "20"
+      - key: EXPO_ACCESS_TOKEN
+        sync: false

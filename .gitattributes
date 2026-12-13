@@ -6,6 +6,9 @@
 *.md diff=markdown
 *.php diff=php
 
+# Corre dentro de un contenedor Linux: con CRLF no arranca.
+*.sh text eol=lf
+
 /.github export-ignore
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore

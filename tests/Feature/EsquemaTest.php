@@ -15,6 +15,9 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class EsquemaTest extends TestCase
@@ -101,6 +104,59 @@ class EsquemaTest extends TestCase
 
         $this->assertSame(0, Usuario::count());
         $this->assertSame(5, Producto::count());
+    }
+
+    #[DataProvider('clavesDebiles')]
+    public function test_sembrado_en_produccion_rechaza_clave_ausente_o_debil(?string $clave): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['manodura.admin.clave' => $clave]);
+
+        $mensaje = null;
+        try {
+            $this->app->make(DatabaseSeeder::class)->run();
+        } catch (RuntimeException $e) {
+            $mensaje = $e->getMessage();
+        }
+
+        $this->assertNotNull($mensaje, 'Se esperaba que el sembrado fallara.');
+        $this->assertStringContainsString('ADMIN_CLAVE', $mensaje);
+        // El mensaje llega a los registros: nunca incluye el valor.
+        if ($clave) {
+            $this->assertStringNotContainsString($clave, $mensaje);
+        }
+        $this->assertSame(0, Usuario::count());
+        $this->assertSame(0, Producto::count());
+    }
+
+    public static function clavesDebiles(): array
+    {
+        return [
+            'ausente' => [null],
+            'vacía' => [''],
+            'prohibida' => ['123456'],
+            'corta' => ['abc12345'],
+            'solo números' => ['123456789012'],
+            'solo letras' => ['abcdefghijkl'],
+        ];
+    }
+
+    public function test_sembrado_repetido_en_produccion_conserva_clave_y_stock(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['manodura.admin.clave' => 'Una-clave-larga-2026']);
+        $this->app->make(DatabaseSeeder::class)->run();
+
+        $admin = Usuario::where('rol', 'admin')->sole();
+        $this->assertTrue(Hash::check('Una-clave-larga-2026', $admin->clave_hash));
+        Producto::whereKey(1)->update(['stock' => 3]);
+
+        // Otra clave en la variable no cambia la de un administrador que ya existe.
+        config(['manodura.admin.clave' => 'Otra-clave-larga-2027']);
+        $this->app->make(DatabaseSeeder::class)->run();
+
+        $this->assertSame($admin->clave_hash, Usuario::where('rol', 'admin')->sole()->clave_hash);
+        $this->assertSame(3, Producto::find(1)->stock);
     }
 
     public function test_sembrado_demo_crea_clientes_solo_si_se_pide(): void

@@ -13,10 +13,8 @@
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
 
-    # Redirect Trailing Slashes If Not A Folder...
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteCond %{REQUEST_URI} (.+)/$
-    RewriteRule ^ %1 [L,R=301]
+    # Sin redirección por la barra final: una 301 convertiría un POST en GET.
+    # Laravel acepta la ruta con o sin ella, igual que el backend Node.
 
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d

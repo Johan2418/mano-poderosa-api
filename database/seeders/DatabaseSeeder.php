@@ -7,6 +7,10 @@ use App\Models\Usuario;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rules\Password;
+use RuntimeException;
+use SensitiveParameter;
 
 /** Datos iniciales idempotentes: administrador, productos y (opcional) clientes demo. */
 class DatabaseSeeder extends Seeder
@@ -38,21 +42,37 @@ class DatabaseSeeder extends Seeder
     private function sembrarAdministrador(): void
     {
         $admin = config('manodura.admin');
-        if (! $admin['correo'] || ! $admin['clave']) {
-            $this->aviso('ADMIN_CORREO/ADMIN_CLAVE no definidos: no se crea administrador.');
+        $correo = mb_strtolower((string) $admin['correo']);
+        if ($correo !== '' && Usuario::where('correo', $correo)->exists()) {
+            $this->aviso("Administrador {$correo} ya existe.");
 
             return;
         }
 
-        $correo = mb_strtolower($admin['correo']);
-        if (Usuario::where('correo', $correo)->exists()) {
-            $this->aviso("Administrador {$correo} ya existe.");
+        if (app()->isProduction()) {
+            $this->exigirClaveSegura($correo, $admin['clave']);
+        } elseif ($correo === '' || ! $admin['clave']) {
+            $this->aviso('ADMIN_CORREO/ADMIN_CLAVE no definidos: no se crea administrador.');
 
             return;
         }
 
         $this->crearUsuario($correo, $admin['clave'], $admin['nombre'], 'admin');
         $this->aviso("Administrador creado: {$correo}");
+    }
+
+    /** En producción no se arranca sin administrador ni con una clave débil. El mensaje nunca la incluye. */
+    private function exigirClaveSegura(string $correo, #[SensitiveParameter] ?string $clave): void
+    {
+        $validacion = Validator::make(
+            ['correo' => $correo, 'clave' => $clave],
+            ['correo' => 'required', 'clave' => ['required', 'string', Password::min(12)->letters()->numbers()]],
+        );
+        if ($validacion->fails()) {
+            throw new RuntimeException(
+                'ADMIN_CORREO y ADMIN_CLAVE son obligatorios en producción; ADMIN_CLAVE debe tener al menos 12 caracteres, con letras y números.',
+            );
+        }
     }
 
     private function sembrarProductos(): void
@@ -93,7 +113,7 @@ class DatabaseSeeder extends Seeder
         }
     }
 
-    private function crearUsuario(string $correo, string $clave, string $nombre, string $rol): Usuario
+    private function crearUsuario(string $correo, #[SensitiveParameter] string $clave, string $nombre, string $rol): Usuario
     {
         return Usuario::create([
             'correo' => $correo,

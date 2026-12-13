@@ -1,58 +1,131 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Mano Dura — Backend Laravel (API v1)
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+API REST de la app móvil **Mano Dura**: tienda de barrio con reservas para retirar en el local y crédito "fiado". Reemplaza al backend Node con el mismo contrato HTTP.
 
-## About Laravel
+- **Stack:** PHP 8.4, Laravel 13, Sanctum (tokens), PostgreSQL. Los archivos se guardan en la base.
+- **Endpoints:** [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
+- **Postman:** [`docs/postman/ManoDura.postman_collection.json`](docs/postman/ManoDura.postman_collection.json).
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+> **Cuentas existentes:** este backend usa una base nueva. Los usuarios del backend Node **deben registrarse otra vez**, y las sesiones abiertas dejan de valer. Reservas, deudas y pagos anteriores no se trasladan.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Instalación local
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Requisitos: PHP 8.4 con `pdo_pgsql`, `mbstring`, `openssl`, `curl` y `fileinfo`; Composer 2; PostgreSQL 17 (u otra versión con soporte).
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer install
+cp .env.example .env          # completar DB_* y ADMIN_CLAVE
+php artisan key:generate
+php artisan migrate --seed    # tablas, administrador y 5 productos iniciales
+php artisan serve             # http://localhost:8000
+php artisan schedule:work     # opcional, en otra terminal: vence reservas cada 5 minutos
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Comprobar: `curl http://localhost:8000/salud` → `{"estado":"ok","baseDatos":"ok",…}`.
 
-## Contributing
+Para subir archivos de hasta 5 MB, el `php.ini` local necesita `upload_max_filesize = 6M` y `post_max_size = 8M`.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### Pruebas
 
-## Code of Conduct
+Las pruebas usan PostgreSQL real, en una base aparte que se vacía en cada ejecución. El resto de la conexión sale de `.env`.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```bash
+createdb manodura_test
+php artisan test
+```
 
-## Security Vulnerabilities
+## Estructura
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+`routes/api.php` → controladores (`app/Http/Controllers/Api`) → servicios (`app/Services`: reglas y transacciones) → modelos (`app/Models`). Validaciones en `app/Http/Requests`, formato JSON en `app/Http/Resources`.
 
-## License
+## Variables de entorno
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+| Variable | Obligatoria | Por defecto | Uso |
+|---|---|---|---|
+| `APP_KEY` | Sí | — | Clave de cifrado. Se genera con `php artisan key:generate --show`. |
+| `DB_URL` | En el contenedor | — | Cadena de PostgreSQL. Reemplaza a las demás `DB_*`. |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Si no hay `DB_URL` | ver `.env.example` | Conexión en desarrollo. |
+| `DB_SSLMODE` | No | `prefer` | `require` en producción. |
+| `ADMIN_CORREO`, `ADMIN_CLAVE` | En producción | — | Administrador inicial. En producción la clave exige 12 caracteres, con letras y números. |
+| `ADMIN_NOMBRE` | No | `Administrador` | Nombre del administrador inicial. |
+| `APP_ENV`, `APP_DEBUG` | En producción | `production`, `false` | Con `APP_DEBUG=true` se exponen detalles de errores. |
+| `LOG_CHANNEL`, `LOG_LEVEL` | No | `stack`, `debug` | `stderr` en el contenedor. |
+| `CACHE_STORE` | No | `database` | Límite de intentos y bloqueo del programador; usa tablas de las migraciones. |
+| `SESSION_DRIVER`, `QUEUE_CONNECTION` | No | `array`, `sync` | La API no usa sesiones ni colas. |
+| `PORT` | No | `10000` | Puerto de Apache en el contenedor. Render lo define. |
+| `SEMBRAR_DEMO` | No | `false` | Crea clientes demo con una clave conocida. **Nunca activarla en producción.** |
+| `RESERVA_HORAS_VENCIMIENTO` | No | `24` | Plazo para retirar. |
+| `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
+| `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
+| `LIMITE_INTENTOS_AUTH` | No | `20` | Intentos de login y registro por IP cada 15 minutos. |
+| `EXPO_ACCESS_TOKEN` | No | — | Solo si la cuenta de Expo exige token para enviar avisos. |
+
+El administrador se crea **solo si su correo no existe**: cambiar `ADMIN_CLAVE` después no cambia la clave guardada.
+
+## Docker
+
+```bash
+docker build -t mano-dura-laravel .
+docker run --rm -p 10000:10000 --env-file .env.docker mano-dura-laravel
+```
+
+`.env.docker` (ya ignorado por Git) lleva al menos `APP_KEY`, `DB_URL`, `ADMIN_CORREO`, `ADMIN_CLAVE`, `APP_ENV=production`, `APP_DEBUG=false` y `LOG_CHANNEL=stderr`. Los valores van sin comillas. Desde el contenedor, la base de la propia máquina es `host.docker.internal`, no `localhost`.
+
+Al iniciar, el contenedor comprueba las variables, migra, siembra lo que falte y arranca Apache. Reiniciarlo no cambia claves, stock ni datos. Si falta una variable, termina e indica su nombre.
+
+### Prueba de concurrencia
+
+Comprueba que cinco reservas simultáneas de un producto con stock 1 den un `201`, cuatro `409` y stock final 0. Usar una base de pruebas: deja registradas cinco cuentas `prueba-…@example.com`.
+
+```bash
+URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
+  php scripts/prueba-concurrencia.php
+```
+
+## Publicación (Neon y Render)
+
+Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al nuevo.
+
+1. **Repositorio.** Subir este proyecto a GitHub o GitLab. Antes, `git ls-files | grep .env` solo debe mostrar `.env.example`.
+2. **Neon.** Crear un proyecto nuevo, en una región cercana a la de Render (`oregon` en `render.yaml`). En **Connect**, **desactivar "Connection pooling"** y copiar la cadena **directa**: el host no lleva `-pooler` y termina en `?sslmode=require`. Las migraciones necesitan la conexión directa.
+3. **Clave de la aplicación.** Ejecutar `php artisan key:generate --show` y guardar el resultado completo, con `base64:`. Debe ser distinta de la local.
+4. **Render.** **New → Blueprint** y elegir el repositorio. Se crea un servicio **nuevo**, `mano-dura-api-laravel`; no reutilizar el del backend Node.
+5. **Secretos.** Render pide los valores marcados `sync: false`:
+
+   | Variable | Valor |
+   |---|---|
+   | `APP_KEY` | La del paso 3. |
+   | `DB_URL` | La cadena directa del paso 2. |
+   | `ADMIN_CORREO` | Correo del administrador. |
+   | `ADMIN_CLAVE` | Mínimo 12 caracteres, con letras y números. |
+   | `EXPO_ACCESS_TOKEN` | Vacío si no se usa. |
+
+   Render solo los pide al crear el Blueprint; después se cambian en **Environment**.
+6. **Comprobar.** `GET https://<servicio>/salud` → `200`. Luego iniciar sesión desde Postman con `baseUrl` = `https://<servicio>`.
+7. **IP del cliente.** Hacer la comprobación de la sección siguiente.
+8. **App móvil.** Cambiar la URL base a `https://<servicio>/api/v1` y avisar a los usuarios que deben registrarse de nuevo.
+
+### Pendiente de confirmar al publicar: IP del cliente
+
+El límite de intentos cuenta por IP. `bootstrap/app.php` confía en un solo proxy, es decir, toma la **última** entrada de `X-Forwarded-For`, que el cliente no puede falsear. Render [recomienda confiar en un proxy](https://render.com/articles/how-render-handles-ddos-attacks), pero también explica que el tráfico pasa por Cloudflare **y** por su balanceador, y no documenta cuántas entradas agrega cada uno. Si la última fuera la de un proxy, todos los usuarios compartirían los 20 intentos.
+
+Se comprueba con la cabecera `X-RateLimit-Remaining`:
+
+```bash
+curl -s -o /dev/null -D - -X POST https://<servicio>/api/v1/auth/login \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+1. Ejecutarlo dos veces desde una red: el valor baja de uno en uno.
+2. Ejecutarlo desde **otra red** (datos móviles): debe empezar de nuevo en 19. Si continúa la cuenta anterior, se está usando la IP de un proxy.
+3. Repetirlo en la primera red con `-H 'X-Forwarded-For: 1.2.3.4'`: la cuenta debe continuar. Si vuelve a 19, la IP se puede falsear.
+
+Si falla el paso 2 o el 3, hay que ajustar `trustProxies` antes de abrir el servicio a los usuarios. Render indica en su [guía de PocketBase](https://render.com/articles/host-pocketbase-on-render) que Cloudflare envía la IP real en `CF-Connecting-IP`.
+
+### Límites del plan gratuito
+
+Consultados en diciembre de 2026; revisarlos antes de publicar ([Render](https://render.com/docs/free), [Neon](https://neon.com/docs/introduction/plans)).
+
+- **Render:** el servicio se duerme tras 15 minutos sin tráfico y tarda cerca de un minuto en volver; 750 horas al mes por espacio de trabajo; sin disco persistente ni Shell.
+- **Neon:** 1 GB por proyecto (incluye fotos y comprobantes), 100 horas de cómputo (CU-hora) y 5 GB de salida al mes. La base se suspende tras 5 minutos sin uso.
+- Mientras el servicio duerme no corre el vencimiento periódico. No afecta los datos: las reservas vencidas también se procesan al consultarlas.

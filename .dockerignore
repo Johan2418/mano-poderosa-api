@@ -1,0 +1,35 @@
+# Secretos y datos locales
+.env
+.env.*
+*.log
+*.key
+auth.json
+
+# Control de versiones y herramientas
+.git
+.gitattributes
+.gitignore
+.superpowers
+.claude
+.idea
+.vscode
+.editorconfig
+.phpunit.cache
+.phpunit.result.cache
+
+# No hace falta en producción
+tests
+docs
+scripts
+phpunit.xml
+README.md
+render.yaml
+Dockerfile
+.dockerignore
+node_modules
+vendor
+bootstrap/cache/*.php
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/logs/*

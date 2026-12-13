@@ -1,0 +1,383 @@
+# Mano Dura — Referencia de la API v1
+
+Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Content-Type: application/json`) excepto las subidas de archivos (`multipart/form-data`, campo `archivo`).
+
+## Convenciones
+
+- **Autenticación:** `Authorization: Bearer <token>` (token de `/auth/login` o `/auth/registro`). El token es un texto opaco (`12|Xy…`), no un JWT: la app solo debe guardarlo y enviarlo. Vence a los 7 días.
+- **Roles:** `admin` (tienda) y `cliente`. "Autenticado" = cualquiera de los dos.
+- **Dinero:** número con 2 decimales (`6.3`). **Fechas:** ISO 8601 UTC (`2026-12-10T21:38:43.280Z`).
+- **Estados de reserva:** `Pendiente` → `En preparación` → `Lista para retirar` → `Entregada`; además `Cancelada` y `Vencida` (finales).
+- **Estados de pago:** `por_aprobar` → `aprobado` | `rechazado`.
+- **Privacidad:** un cliente que pide algo de otro cliente recibe **404**.
+- **Ids en la URL:** enteros de hasta 9 dígitos. Cualquier otro valor (`/productos/abc`) responde 404 `RUTA_NO_ENCONTRADA`.
+
+### Diferencias con el backend Node
+
+Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Solo cambia lo siguiente:
+
+| Caso | Este backend |
+|---|---|
+| Id no numérico en la URL | 404 `RUTA_NO_ENCONTRADA` (Node: 400 `VALIDACION`). |
+| Token de sesión | Formato opaco en vez de JWT. Los tokens del backend Node no sirven aquí. |
+| Token de un usuario que ya no existe | 401 `NO_AUTENTICADO` con el mensaje genérico de token inválido. |
+| `clave` con solo espacios en el login | 400 `VALIDACION`. |
+| Textos con el carácter nulo (`\u0000`) | 400 `VALIDACION`. |
+| `""` en campos opcionales (`imagenUrl`, `horaRetiro`, `nota`, `limiteCredito`…) | Equivale a `null`. |
+| `true`/`false` donde va un monto | 400 `VALIDACION`. |
+| Reposición que supera el máximo de stock (2147483647) | 409 `CONFLICTO`. |
+| `horaRetiro` cuyo vencimiento pasa del año 9999 | 400 `VALIDACION`. |
+
+### Formato de error
+
+```json
+{ "error": { "codigo": "STOCK_INSUFICIENTE", "mensaje": "No hay stock suficiente de \"Papas fritas\".", "detalles": { "productoId": 3, "disponible": 3, "solicitado": 99 } } }
+```
+
+| HTTP | `codigo` | Cuándo |
+|---|---|---|
+| 400 | `VALIDACION` | Datos inválidos; `detalles` = `[{ campo, mensaje }]`. |
+| 400 | `JSON_INVALIDO`, `ARCHIVO_REQUERIDO`, `TIPO_ARCHIVO_NO_PERMITIDO`, `ARCHIVO_INVALIDO`, `HORA_RETIRO_INVALIDA`, `MONTO_PAGADO_INVALIDO` | Ver cada endpoint. |
+| 401 | `NO_AUTENTICADO` | Falta token, token inválido/expirado o credenciales incorrectas. |
+| 403 | `PROHIBIDO` | El rol no permite la acción. |
+| 404 | `NO_ENCONTRADO`, `RUTA_NO_ENCONTRADA` | No existe o no es tuyo. |
+| 409 | `STOCK_INSUFICIENTE`, `PRODUCTO_NO_DISPONIBLE`, `TRANSICION_INVALIDA`, `RESERVA_NO_EDITABLE`, `CODIGO_INCORRECTO`, `LIMITE_CREDITO_SUPERADO`, `PAGO_YA_REVISADO`, `CORREO_EN_USO`, `TELEFONO_EN_USO`, `CODIGO_NO_DISPONIBLE`, `CONFLICTO` | Regla de negocio. |
+| 413 | `ARCHIVO_DEMASIADO_GRANDE`, `CUERPO_DEMASIADO_GRANDE` | Archivo > 5 MB o JSON > 100 KB. |
+| 429 | `DEMASIADOS_INTENTOS` | Límite de login/registro (por IP, 15 min). |
+| 500 | `ERROR_INTERNO` | Error inesperado (sin detalles en producción). |
+
+### Objetos comunes
+
+**Usuario**
+```json
+{ "id": 2, "correo": "ana@mitienda.com", "nombre": "Ana", "rol": "cliente", "clienteId": 1 }
+```
+`clienteId` es `null` para administradores.
+
+**Producto**
+```json
+{ "id": 1, "nombre": "Agua mineral 1L", "precio": 1.2, "stock": 10, "imagenUrl": "/api/v1/archivos/7",
+  "latitud": -0.18, "longitud": -78.47, "precision": 12, "activo": true,
+  "creadoEn": "2026-12-10T21:38:42.261Z", "actualizadoEn": "2026-12-10T21:38:42.261Z" }
+```
+`imagenUrl` es relativa al servidor (anteponer el dominio) o la URL externa que haya guardado el administrador.
+
+**Reserva**
+```json
+{ "id": 12, "clienteId": 1, "cliente": { "id": 1, "nombre": "Ana", "telefono": "0990000001" },
+  "estado": "Pendiente", "codigo": "2143", "nota": "Sin bolsa", "horaRetiro": null,
+  "venceEn": "2026-12-11T21:38:43.280Z",
+  "items": [ { "productoId": 1, "nombre": "Agua mineral 1L", "precio": 1.2, "cantidad": 2, "subtotal": 2.4 } ],
+  "total": 2.4, "formaPago": null, "montoPagado": null, "comprobanteArchivoId": null,
+  "entregadaEn": null, "creadaEn": "2026-12-10T21:38:43.280Z", "actualizadaEn": "2026-12-10T21:38:43.280Z" }
+```
+`codigo` **solo aparece para el cliente dueño**; el administrador no lo recibe (debe pedírselo al cliente). `nombre` y `precio` de los ítems son una copia del momento de la reserva.
+
+**Movimiento** (libro de la cuenta)
+```json
+{ "id": 5, "clienteId": 1, "tipo": "cargo", "monto": 6.3, "efecto": 6.3, "origen": "reserva",
+  "referencia": "12", "descripcion": "Reserva #12 entregada", "creadoPor": 1, "creadoEn": "…" }
+```
+`tipo`: `cargo` | `pago` | `ajuste`. `origen`: `reserva` | `manual` | `comprobante` | `entrega`. `efecto` es el impacto con signo en la deuda (pago = negativo; ajuste puede ser ±).
+
+**Cliente** (vista del administrador)
+```json
+{ "id": 1, "nombre": "Ana", "telefono": "0990000001", "correo": "ana@mitienda.com", "tieneCuenta": true,
+  "usuarioId": 2, "limitePersonalizado": null, "limiteCredito": 50, "deuda": 6.3, "creadoEn": "…" }
+```
+`limiteCredito` es el límite efectivo (personal o el valor por defecto).
+
+**Pago** (comprobante)
+```json
+{ "id": 3, "clienteId": 1, "cliente": { "id": 1, "nombre": "Ana", "telefono": "0990000001" },
+  "monto": 10.3, "estado": "por_aprobar", "nota": null, "motivoRechazo": null,
+  "archivoId": 9, "archivoUrl": "/api/v1/archivos/9", "revisadoPor": null, "revisadoEn": null, "creadoEn": "…" }
+```
+
+---
+
+## Salud
+
+### `GET /salud` — público
+`200 { "estado": "ok", "baseDatos": "ok", "hora": "…" }` · `503 { "estado": "error", "baseDatos": "sin conexión" }`
+
+---
+
+## Autenticación
+
+### `POST /auth/registro` — público (con límite de intentos)
+Crea un usuario **cliente**. Si existe un cliente de mostrador sin cuenta con el mismo teléfono (solo dígitos), se vincula a él y hereda su historial (flujo 7).
+```json
+{ "nombre": "Ana", "correo": "ana@correo.com", "clave": "123456", "telefono": "+593 99 000 0001" }
+```
+- `nombre` 2–120; `correo` válido; `clave` ≥ 6; `telefono` 7–15 dígitos (se guardan solo los dígitos).
+
+`201`
+```json
+{ "token": "12|Xy…", "usuario": { "id": 4, "correo": "ana@correo.com", "nombre": "Ana", "rol": "cliente", "clienteId": 3 }, "clienteVinculado": false }
+```
+Errores: 400 `VALIDACION`, 409 `CORREO_EN_USO`, 409 `TELEFONO_EN_USO`, 429.
+
+### `POST /auth/login` — público (con límite de intentos)
+```json
+{ "correo": "ana@mitienda.com", "clave": "123456" }
+```
+`200 { "token": "12|Xy…", "usuario": { … } }` · Errores: 400, 401 `NO_AUTENTICADO` ("Correo o clave incorrectos."), 429.
+
+### `GET /auth/yo` — autenticado
+`200 { "usuario": { … } }` · Errores: 401.
+
+---
+
+## Productos
+
+### `GET /productos` — autenticado
+Clientes: solo activos. Administrador: activos, o todos con `?incluirInactivos=true`.
+`200 { "productos": [Producto, …] }` (orden por nombre).
+
+### `GET /productos/:id` — autenticado
+`200 { "producto": Producto }` · 404 si no existe (o si está inactivo y quien consulta es cliente).
+
+### `POST /productos` — admin
+```json
+{ "nombre": "Leche 1L", "precio": 1.05, "stock": 3, "imagenUrl": null, "latitud": -0.18, "longitud": -78.47, "precision": 12 }
+```
+`precio` > 0; `stock` entero ≥ 0 (por defecto 0). Registra movimiento de stock `alta`.
+`201 { "producto": Producto }` · Errores: 400, 403.
+
+### `PATCH /productos/:id` — admin
+Cualquier subconjunto de `nombre`, `precio`, `imagenUrl`, `latitud`, `longitud`, `precision`, `activo`. **No acepta `stock`** (usar reposición o conteo) → 400.
+`200 { "producto": Producto }` · Errores: 400, 403, 404.
+
+### `DELETE /productos/:id` — admin
+Baja lógica (`activo = false`); las reservas existentes no cambian. Reactivar con `PATCH { "activo": true }`.
+`200 { "producto": Producto }`
+
+### `POST /productos/:id/reposicion` — admin
+```json
+{ "cantidad": 5, "nota": "Proveedor X" }
+```
+Suma stock (`cantidad` entero > 0). Movimiento `reposicion`. `200 { "producto": Producto }` · Errores: 400, 403, 404.
+
+### `POST /productos/:id/conteo` — admin
+```json
+{ "stock": 7 }
+```
+Reemplaza el stock por lo contado (≥ 0). Movimiento `conteo` con la diferencia. `200 { "producto": Producto }`.
+
+### `POST /productos/:id/imagen` — admin, `multipart/form-data`
+Campo `archivo`: JPEG, PNG o WebP, ≤ 5 MB. Se guarda como archivo **público** y actualiza `imagenUrl`.
+`200 { "producto": Producto }` · Errores: 400 `ARCHIVO_REQUERIDO`/`TIPO_ARCHIVO_NO_PERMITIDO`, 413, 404.
+
+### `GET /productos/:id/movimientos-stock` — admin
+```json
+{ "movimientos": [ { "id": 9, "productoId": 1, "delta": -2, "stockResultante": 8, "motivo": "reserva", "referencia": "reserva 12", "usuarioId": 2, "creadoEn": "…" } ] }
+```
+`motivo`: `alta` | `reposicion` | `conteo` | `reserva` | `edicion_reserva` | `cancelacion` | `vencimiento` | `ajuste`. Más reciente primero.
+
+---
+
+## Reservas
+
+Antes de listar u obtener reservas se vencen las que pasaron su plazo.
+
+### `GET /reservas` — autenticado
+Cliente: solo las suyas. Administrador: todas. Filtros: `?estado=Pendiente` (nombre exacto del estado, URL-encoded), `?clienteId=3` (solo admin; ignorado para clientes).
+`200 { "reservas": [Reserva, …] }` (más reciente primero).
+
+### `GET /reservas/:id` — autenticado (dueño o admin)
+`200 { "reserva": Reserva }` · 404.
+
+### `POST /reservas` — cliente
+```json
+{ "items": [ { "productoId": 1, "cantidad": 2 }, { "productoId": 3, "cantidad": 1 } ],
+  "nota": "Sin bolsa", "horaRetiro": "2026-12-11T18:00:00Z" }
+```
+- 1–50 ítems; `cantidad` entera 1–1000; productos repetidos se suman.
+- `horaRetiro` opcional (ISO con zona); no puede estar en el pasado. `venceEn = (horaRetiro ?? ahora) + RESERVA_HORAS_VENCIMIENTO`.
+- Todo o nada: descuenta (aparta) stock, copia nombre y precio, genera `codigo` de 4 dígitos. Push "Nuevo pedido" a los administradores.
+
+`201 { "reserva": Reserva }` · Errores: 400 (`VALIDACION`, `HORA_RETIRO_INVALIDA`), 403 (admin), 404 (producto inexistente), 409 `STOCK_INSUFICIENTE` (`detalles: { productoId, disponible, solicitado }`), 409 `PRODUCTO_NO_DISPONIBLE` (inactivo), 409 `LIMITE_CREDITO_SUPERADO` (`detalles: { deuda, limiteCredito }`).
+
+### `PUT /reservas/:id` — cliente dueño, solo `Pendiente`
+Mismo cuerpo que crear. Reemplaza los ítems: el stock se ajusta por la diferencia; los productos que ya estaban conservan el nombre/precio copiados. `nota`/`horaRetiro` omitidos se conservan (`null` los borra).
+`200 { "reserva": Reserva }` · Errores: 400, 404, 409 `RESERVA_NO_EDITABLE`, 409 `STOCK_INSUFICIENTE`/`PRODUCTO_NO_DISPONIBLE` (no se cambia nada).
+
+### `POST /reservas/:id/avanzar` — admin
+Avanza **un** paso: `Pendiente → En preparación → Lista para retirar`. Cuerpo opcional `{ "estado": "En preparación" }` para confirmar el destino esperado (si no coincide → 409). Al llegar a "Lista para retirar" se envía push "Tu pedido está listo" al cliente.
+`200 { "reserva": Reserva }` · Errores: 403, 404, 409 `TRANSICION_INVALIDA` (`detalles: { estadoActual, siguientePermitido }`).
+
+### `POST /reservas/:id/cancelar` — cliente dueño o admin
+Cliente: solo en `Pendiente` o `En preparación`. Admin: cualquier estado no final. Devuelve el stock; no genera cargo.
+`200 { "reserva": Reserva }` · Errores: 404, 409 `TRANSICION_INVALIDA`.
+
+### `POST /reservas/:id/entregar` — admin
+Solo desde `Lista para retirar` y con el código correcto.
+```json
+{ "codigo": "2143", "formaPago": "parcial", "montoPagado": 2.5, "comprobanteArchivoId": 9 }
+```
+| `formaPago` | Movimientos generados |
+|---|---|
+| `efectivo` / `transferencia` | cargo por el total + pago por el total (deuda igual) |
+| `credito` | solo cargo por el total (deuda sube) |
+| `parcial` | cargo por el total + pago por `montoPagado` (obligatorio, 0 < monto < total) |
+
+`comprobanteArchivoId` opcional (subido antes con `POST /archivos`). Todo en una transacción. La respuesta incluye `formaPago`, `montoPagado` y `entregadaEn`.
+`200 { "reserva": Reserva }` · Errores: 400 (`VALIDACION`, `MONTO_PAGADO_INVALIDO`), 403, 404, 409 `TRANSICION_INVALIDA`, 409 `CODIGO_INCORRECTO`.
+
+---
+
+## Cuenta del cliente
+
+### `GET /cuenta` — cliente
+```json
+{ "cliente": Cliente, "deuda": 6.3, "limiteCredito": 50, "movimientos": [Movimiento, …] }
+```
+Movimientos del más reciente al más antiguo.
+
+---
+
+## Clientes (administrador)
+
+Todas requieren rol `admin`.
+
+### `GET /clientes`
+Filtro opcional `?busqueda=ana` (nombre o teléfono). `200 { "clientes": [Cliente, …] }` con deuda calculada.
+
+### `POST /clientes` — cliente de mostrador
+```json
+{ "nombre": "Don Pepe", "telefono": "099 555 1234", "limiteCredito": 30 }
+```
+`limiteCredito` opcional (`null` = valor por defecto). `201 { "cliente": Cliente }` · 409 `TELEFONO_EN_USO`.
+
+### `GET /clientes/:id`
+`200 { "cliente": Cliente & { "movimientos": [Movimiento, …] } }` · 404.
+
+### `PATCH /clientes/:id/limite-credito`
+```json
+{ "limiteCredito": 80 }
+```
+`null` vuelve al valor por defecto. `200 { "cliente": Cliente }`.
+
+### `POST /clientes/:id/cargos` — cargo directo (venta fiada en mostrador)
+```json
+{ "monto": 4, "descripcion": "Pan y leche" }
+```
+`201 { "movimiento": Movimiento }` (tipo `cargo`, origen `manual`).
+
+### `POST /clientes/:id/ajustes` — corrección
+```json
+{ "monto": -1.5, "descripcion": "Error de cobro del 20/10" }
+```
+`monto` ≠ 0 con signo (+ sube la deuda, − la baja); `descripcion` obligatoria. `201 { "movimiento": Movimiento }`.
+
+---
+
+## Pagos (comprobantes)
+
+### `POST /pagos` — cliente, `multipart/form-data`
+Campos: `archivo` (JPEG/PNG/WebP/PDF ≤ 5 MB), `monto` (> 0), `nota` (opcional). El archivo queda **privado**. La deuda **no cambia** hasta aprobar. Push "Nuevo comprobante" a los administradores.
+`201 { "pago": Pago }` · Errores: 400 (`ARCHIVO_REQUERIDO`, `TIPO_ARCHIVO_NO_PERMITIDO`, `VALIDACION`), 403, 413.
+
+### `GET /pagos` — autenticado
+Cliente: los suyos. Admin: todos; filtros `?estado=por_aprobar` y `?clienteId=3`. `200 { "pagos": [Pago, …] }`.
+
+### `GET /pagos/:id` — dueño o admin
+`200 { "pago": Pago }` · 404.
+
+### `POST /pagos/:id/aprobar` — admin
+Pasa a `aprobado` y registra un movimiento `pago` (origen `comprobante`). Push "Tu pago fue aprobado".
+`200 { "pago": Pago }` · Errores: 404, 409 `PAGO_YA_REVISADO`.
+
+### `POST /pagos/:id/rechazar` — admin
+```json
+{ "motivo": "La captura no es legible" }
+```
+Pasa a `rechazado` (sin movimiento). Push "Tu pago fue rechazado" con el motivo.
+`200 { "pago": Pago }` · Errores: 400, 404, 409 `PAGO_YA_REVISADO`.
+
+---
+
+## Archivos
+
+### `POST /archivos` — autenticado, `multipart/form-data`
+Campo `archivo` (JPEG/PNG/WebP/PDF ≤ 5 MB; se verifica la firma del contenido). Queda privado del usuario que lo sube (uso típico: el administrador adjunta la captura al entregar con transferencia).
+```json
+{ "archivo": { "id": 9, "mime": "application/pdf", "tamano": 48213, "nombreOriginal": "captura.pdf", "publico": false, "url": "/api/v1/archivos/9", "creadoEn": "…" } }
+```
+
+### `GET /archivos/:id` — público si el archivo es público; si es privado, dueño o admin (con token)
+Devuelve el binario con su `Content-Type`. Privado sin permiso → 404.
+En React Native: `<Image source={{ uri: base + url, headers: { Authorization: 'Bearer …' } }} />`.
+
+---
+
+## Notificaciones push
+
+### `POST /push-tokens` — autenticado
+```json
+{ "token": "ExponentPushToken[xxxxxxxx]", "plataforma": "android" }
+```
+`plataforma`: `android` | `ios` | `web` (opcional). Si el token ya existía (otro usuario en el mismo celular) se reasigna al usuario actual.
+`201 { "pushToken": { "id": 1, "token": "…", "plataforma": "android", "actualizadoEn": "…" } }`
+
+### `DELETE /push-tokens` — autenticado (al cerrar sesión)
+```json
+{ "token": "ExponentPushToken[xxxxxxxx]" }
+```
+`204` · 404 si el token no es del usuario.
+
+**Avisos que envía el servidor** (`data.tipo` para navegar en la app):
+
+| Evento | Destinatario | Título | `data` |
+|---|---|---|---|
+| Reserva creada | administradores | Nuevo pedido | `{ tipo: "reserva_nueva", reservaId }` |
+| Reserva "Lista para retirar" | cliente | Tu pedido está listo | `{ tipo: "reserva_lista", reservaId }` |
+| Comprobante subido | administradores | Nuevo comprobante | `{ tipo: "pago_nuevo", pagoId }` |
+| Pago aprobado | cliente | Tu pago fue aprobado | `{ tipo: "pago_aprobado", pagoId }` |
+| Pago rechazado | cliente | Tu pago fue rechazado (cuerpo con el motivo) | `{ tipo: "pago_rechazado", pagoId }` |
+
+---
+
+## Resumen de endpoints (36)
+
+Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/ManoDura.postman_collection.json).
+
+| Método | Ruta | Rol |
+|---|---|---|
+| GET | `/salud` | público |
+| POST | `/auth/registro` | público |
+| POST | `/auth/login` | público |
+| GET | `/auth/yo` | autenticado |
+| GET | `/productos` | autenticado |
+| GET | `/productos/:id` | autenticado |
+| POST | `/productos` | admin |
+| PATCH | `/productos/:id` | admin |
+| DELETE | `/productos/:id` | admin |
+| POST | `/productos/:id/reposicion` | admin |
+| POST | `/productos/:id/conteo` | admin |
+| POST | `/productos/:id/imagen` | admin |
+| GET | `/productos/:id/movimientos-stock` | admin |
+| GET | `/reservas` | autenticado |
+| GET | `/reservas/:id` | dueño / admin |
+| POST | `/reservas` | cliente |
+| PUT | `/reservas/:id` | cliente dueño |
+| POST | `/reservas/:id/avanzar` | admin |
+| POST | `/reservas/:id/cancelar` | dueño / admin |
+| POST | `/reservas/:id/entregar` | admin |
+| GET | `/cuenta` | cliente |
+| GET | `/clientes` | admin |
+| POST | `/clientes` | admin |
+| GET | `/clientes/:id` | admin |
+| PATCH | `/clientes/:id/limite-credito` | admin |
+| POST | `/clientes/:id/cargos` | admin |
+| POST | `/clientes/:id/ajustes` | admin |
+| POST | `/pagos` | cliente |
+| GET | `/pagos` | autenticado |
+| GET | `/pagos/:id` | dueño / admin |
+| POST | `/pagos/:id/aprobar` | admin |
+| POST | `/pagos/:id/rechazar` | admin |
+| POST | `/archivos` | autenticado |
+| GET | `/archivos/:id` | según visibilidad |
+| POST | `/push-tokens` | autenticado |
+| DELETE | `/push-tokens` | autenticado |
