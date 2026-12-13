@@ -28,8 +28,12 @@ services:
       # Conexión directa de Neon (sin "-pooler").
       - key: DB_URL
         sync: false
+      # Cifra y además verifica el certificado con las autoridades del sistema. Si DB_URL trae
+      # "?sslmode=require", ese valor gana y la conexión falla: hay que quitarlo (ver README).
       - key: DB_SSLMODE
-        value: require
+        value: verify-full
+      - key: DB_SSLROOTCERT
+        value: system
       # Sin disco persistente: la caché usa tablas que crean las migraciones.
       - key: CACHE_STORE
         value: database

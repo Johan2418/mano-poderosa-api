@@ -97,6 +97,8 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // "system" usa las autoridades del sistema; exige sslmode=verify-full. Vacío: no se envía.
+            'sslrootcert' => env('DB_SSLROOTCERT') ?: null,
             'timezone' => 'UTC',
             // Los parámetros incluyen hashes de claves y archivos completos: no van al registro.
             'mask_bindings_in_exception_messages' => true,

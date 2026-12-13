@@ -9,7 +9,7 @@ RUN composer dump-autoload --no-dev --optimize --no-scripts --no-interaction
 
 FROM php:8.4-apache
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq-dev \
+    && apt-get install -y --no-install-recommends ca-certificates libpq-dev \
     && docker-php-ext-install pdo_pgsql \
     && docker-php-ext-enable opcache \
     && rm -rf /var/lib/apt/lists/* \
