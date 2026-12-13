@@ -501,8 +501,11 @@ class AuthTest extends TestCase
         // Ni siquiera la clave correcta: el límite corta antes de comprobarla.
         $this->intentarLogin('ana@mitienda.com', 'secreta1')
             ->assertStatus(429)
+            ->assertHeader('X-RateLimit-Remaining', 0)
             ->assertJsonPath('error.codigo', 'DEMASIADOS_INTENTOS')
             ->assertJsonPath('error.mensaje', 'Demasiados intentos. Espera unos minutos.');
+
+        $this->assertEqualsWithDelta(900, (int) $this->intentarLogin('ana@mitienda.com')->headers->get('Retry-After'), 5);
 
         // En la misma red, otra cuenta sigue entrando; y la misma cuenta, desde otra red.
         $this->intentarLogin('otro@mitienda.com')->assertUnauthorized();

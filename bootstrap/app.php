@@ -96,7 +96,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $respuesta(404, 'RUTA_NO_ENCONTRADA', "No existe {$peticion->method()} /{$peticion->path()}.");
             }
             if ($e instanceof ThrottleRequestsException) {
-                return $respuesta(429, 'DEMASIADOS_INTENTOS', 'Demasiados intentos. Espera unos minutos.');
+                // Conserva Retry-After y X-RateLimit-*: la app puede mostrar cuánto falta.
+                return $respuesta(429, 'DEMASIADOS_INTENTOS', 'Demasiados intentos. Espera unos minutos.')->withHeaders($e->getHeaders());
             }
             if ($e instanceof PostTooLargeException) {
                 return $respuesta(413, 'ARCHIVO_DEMASIADO_GRANDE', 'El archivo supera el máximo de 5 MB.');
