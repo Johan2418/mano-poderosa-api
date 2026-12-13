@@ -4,257 +4,277 @@ Mano Poderosa API v1
 
 □ Salud
 └ Estado del servicio
-  GET http://127.0.0.1:8101/salud [200 OK, 287B, 290ms]
+  GET http://127.0.0.1:8111/salud [200 OK, 287B, 1451ms]
   √  Responde 200
   √  La base responde
 
 □ Autenticación
 └ Registro de cliente
-  POST http://127.0.0.1:8101/api/v1/auth/registro [201 Created, 490B, 505ms]
+  POST http://127.0.0.1:8111/api/v1/auth/registro [201 Created, 487B, 2.3s]
   √  Responde 201
   √  El rol es cliente
 
 └ Iniciar sesión (administrador)
-  POST http://127.0.0.1:8101/api/v1/auth/login [200 OK, 440B, 550ms]
+  POST http://127.0.0.1:8111/api/v1/auth/login [200 OK, 438B, 2.3s]
   √  Responde 200
   √  El rol es admin
 
 └ Iniciar sesión con clave incorrecta
-  POST http://127.0.0.1:8101/api/v1/auth/login [401 Unauthorized, 361B, 440ms]
+  POST http://127.0.0.1:8111/api/v1/auth/login [401 Unauthorized, 357B, 2.1s]
   √  Responde 401
   √  Código NO_AUTENTICADO
 
 └ Usuario actual
-  GET http://127.0.0.1:8101/api/v1/auth/yo [200 OK, 346B, 233ms]
+  GET http://127.0.0.1:8111/api/v1/auth/yo [200 OK, 346B, 1267ms]
   √  Responde 200
   √  Es la cuenta registrada
 
 □ Productos
 └ Crear producto
-  POST http://127.0.0.1:8101/api/v1/productos [201 Created, 494B, 255ms]
+  POST http://127.0.0.1:8111/api/v1/productos [201 Created, 494B, 1271ms]
   √  Responde 201
   √  Conserva el código de barras
 
 └ Crear producto con un código repetido
-  POST http://127.0.0.1:8101/api/v1/productos [409 Conflict, 335B, 368ms]
+  POST http://127.0.0.1:8111/api/v1/productos [409 Conflict, 335B, 1335ms]
   √  Responde 409
   √  Código CODIGO_BARRAS_EN_USO
 
 └ Crear producto sin permiso
-  POST http://127.0.0.1:8101/api/v1/productos [403 Forbidden, 313B, 247ms]
+  POST http://127.0.0.1:8111/api/v1/productos [403 Forbidden, 313B, 1325ms]
   √  Responde 403
   √  Código PROHIBIDO
 
 └ Listar productos
-  GET http://127.0.0.1:8101/api/v1/productos [200 OK, 5.86kB, 239ms]
+  GET http://127.0.0.1:8111/api/v1/productos [200 OK, 5.86kB, 1452ms]
   √  Responde 200
   √  Incluye el producto creado
 
 └ Ver producto
-  GET http://127.0.0.1:8101/api/v1/productos/21 [200 OK, 489B, 343ms]
+  GET http://127.0.0.1:8111/api/v1/productos/21 [200 OK, 489B, 1248ms]
   √  Responde 200
 
 └ Subir imagen
-  POST http://127.0.0.1:8101/api/v1/productos/21/imagen (node:25660) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
+  POST http://127.0.0.1:8111/api/v1/productos/21/imagen (node:16076) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-[200 OK, 510B, 281ms]
+[200 OK, 510B, 1481ms]
   √  Responde 200
   √  Guarda la dirección de la imagen
 
 └ Reponer stock
-  POST http://127.0.0.1:8101/api/v1/productos/21/reposicion [200 OK, 510B, 367ms]
+  POST http://127.0.0.1:8111/api/v1/productos/21/reposicion [200 OK, 510B, 1413ms]
   √  Responde 200
   √  Suma al stock
 
+└ Registrar salida de stock
+  POST http://127.0.0.1:8111/api/v1/productos/21/salida [200 OK, 510B, 1243ms]
+  √  Responde 200
+  √  Resta del stock
+
+└ Registrar salida sin stock suficiente
+  POST http://127.0.0.1:8111/api/v1/productos/21/salida [409 Conflict, 391B, 1453ms]
+  √  Responde 409
+  √  Código STOCK_INSUFICIENTE
+
 └ Conteo de stock
-  POST http://127.0.0.1:8101/api/v1/productos/21/conteo [200 OK, 510B, 245ms]
+  POST http://127.0.0.1:8111/api/v1/productos/21/conteo [200 OK, 510B, 1515ms]
   √  Responde 200
   √  Reemplaza el stock
 
 └ Movimientos de stock
-  GET http://127.0.0.1:8101/api/v1/productos/21/movimientos-stock [200 OK, 682B, 291ms]
+  GET http://127.0.0.1:8111/api/v1/productos/21/movimientos-stock [200 OK, 844B, 1327ms]
   √  Responde 200
-  √  Registra alta, reposición y conteo
+  √  Registra alta, reposición, salida y conteo
 
 └ Desactivar producto
-  DELETE http://127.0.0.1:8101/api/v1/productos/21 [200 OK, 511B, 306ms]
+  DELETE http://127.0.0.1:8111/api/v1/productos/21 [200 OK, 511B, 1258ms]
   √  Responde 200
   √  Queda inactivo
 
 └ Editar y reactivar producto
-  PATCH http://127.0.0.1:8101/api/v1/productos/21 [200 OK, 510B, 258ms]
+  PATCH http://127.0.0.1:8111/api/v1/productos/21 [200 OK, 510B, 1459ms]
   √  Responde 200
   √  Cambia el precio y vuelve a estar activo
 
 □ Reservas
 └ Crear reserva
-  POST http://127.0.0.1:8101/api/v1/reservas [201 Created, 721B, 267ms]
+  POST http://127.0.0.1:8111/api/v1/reservas [201 Created, 721B, 1458ms]
   √  Responde 201
   √  Queda Pendiente con su total
 
 └ Repetir la reserva con la misma clave
-  POST http://127.0.0.1:8101/api/v1/reservas [200 OK, 716B, 247ms]
+  POST http://127.0.0.1:8111/api/v1/reservas [200 OK, 716B, 1208ms]
   √  Responde 200
   √  Es la misma reserva
 
 └ Crear reserva sin stock suficiente
-  POST http://127.0.0.1:8101/api/v1/reservas [409 Conflict, 392B, 393ms]
+  POST http://127.0.0.1:8111/api/v1/reservas [409 Conflict, 392B, 1534ms]
   √  Responde 409
   √  Código STOCK_INSUFICIENTE
   √  La reserva repetida descontó una sola vez
 
 └ Listar reservas
-  GET http://127.0.0.1:8101/api/v1/reservas [200 OK, 719B, 277ms]
+  GET http://127.0.0.1:8111/api/v1/reservas [200 OK, 719B, 1402ms]
   √  Responde 200
   √  Hay una sola reserva
 
 └ Ver reserva
-  GET http://127.0.0.1:8101/api/v1/reservas/11 [200 OK, 700B, 259ms]
+  GET http://127.0.0.1:8111/api/v1/reservas/11 [200 OK, 700B, 1336ms]
   √  Responde 200
   √  El administrador no recibe el código de retiro
 
 └ Editar reserva
-  PUT http://127.0.0.1:8101/api/v1/reservas/11 [200 OK, 716B, 282ms]
+  PUT http://127.0.0.1:8111/api/v1/reservas/11 [200 OK, 716B, 1575ms]
   √  Responde 200
   √  Actualiza el total
 
 └ Avanzar a En preparación
-  POST http://127.0.0.1:8101/api/v1/reservas/11/avanzar [200 OK, 710B, 254ms]
+  POST http://127.0.0.1:8111/api/v1/reservas/11/avanzar [200 OK, 710B, 1466ms]
   √  Responde 200
 
 └ Avanzar a Lista para retirar
-  POST http://127.0.0.1:8101/api/v1/reservas/11/avanzar [200 OK, 709B, 287ms]
+  POST http://127.0.0.1:8111/api/v1/reservas/11/avanzar [200 OK, 709B, 1794ms]
   √  Responde 200
   √  Está lista
 
 └ Entregar con un código incorrecto
-  POST http://127.0.0.1:8101/api/v1/reservas/11/entregar [409 Conflict, 320B, 248ms]
+  POST http://127.0.0.1:8111/api/v1/reservas/11/entregar [409 Conflict, 320B, 1524ms]
   √  Responde 409
   √  Código CODIGO_INCORRECTO
 
 └ Entregar reserva
-  POST http://127.0.0.1:8101/api/v1/reservas/11/entregar [200 OK, 726B, 267ms]
+  POST http://127.0.0.1:8111/api/v1/reservas/11/entregar [200 OK, 726B, 1718ms]
   √  Responde 200
   √  Queda Entregada
 
 └ Crear otra reserva para cancelar
-  POST http://127.0.0.1:8101/api/v1/reservas [201 Created, 716B, 294ms]
+  POST http://127.0.0.1:8111/api/v1/reservas [201 Created, 716B, 1526ms]
   √  Responde 201
 
 └ Cancelar reserva
-  POST http://127.0.0.1:8101/api/v1/reservas/13/cancelar [200 OK, 711B, 360ms]
+  POST http://127.0.0.1:8111/api/v1/reservas/13/cancelar [200 OK, 711B, 1084ms]
   √  Responde 200
   √  Queda Cancelada
 
 □ Cuenta
 └ Mi cuenta
-  GET http://127.0.0.1:8101/api/v1/cuenta [200 OK, 913B, 271ms]
+  GET http://127.0.0.1:8111/api/v1/cuenta [200 OK, 913B, 1131ms]
   √  Responde 200
   √  Debe lo que no pagó al retirar
 
 □ Clientes
 └ Crear cliente de mostrador
-  POST http://127.0.0.1:8101/api/v1/clientes [201 Created, 442B, 251ms]
+  POST http://127.0.0.1:8111/api/v1/clientes [201 Created, 442B, 1468ms]
   √  Responde 201
 
 └ Registrar cargo
-  POST http://127.0.0.1:8101/api/v1/clientes/6/cargos [201 Created, 416B, 243ms]
+  POST http://127.0.0.1:8111/api/v1/clientes/6/cargos [201 Created, 416B, 1357ms]
   √  Responde 201
 
 └ Registrar ajuste
-  POST http://127.0.0.1:8101/api/v1/clientes/6/ajustes [201 Created, 426B, 252ms]
+  POST http://127.0.0.1:8111/api/v1/clientes/6/ajustes [201 Created, 426B, 1375ms]
   √  Responde 201
 
 └ Cambiar límite de crédito
-  PATCH http://127.0.0.1:8101/api/v1/clientes/6/limite-credito [200 OK, 439B, 361ms]
+  PATCH http://127.0.0.1:8111/api/v1/clientes/6/limite-credito [200 OK, 439B, 1413ms]
   √  Responde 200
   √  Guarda el límite
 
 └ Ver cliente
-  GET http://127.0.0.1:8101/api/v1/clientes/6 [200 OK, 817B, 240ms]
+  GET http://127.0.0.1:8111/api/v1/clientes/6 [200 OK, 817B, 949ms]
   √  Responde 200
   √  La deuda es la suma de sus movimientos
 
 └ Listar clientes
-  GET http://127.0.0.1:8101/api/v1/clientes [200 OK, 1.56kB, 251ms]
+  GET http://127.0.0.1:8111/api/v1/clientes [200 OK, 1.56kB, 1069ms]
   √  Responde 200
   √  Incluye el cliente creado
 
 □ Pagos
 └ Subir comprobante
-  POST http://127.0.0.1:8101/api/v1/pagos [201 Created, 536B, 257ms]
+  POST http://127.0.0.1:8111/api/v1/pagos [201 Created, 536B, 1096ms]
   √  Responde 201
   √  Queda por aprobar
 
 └ Aprobar pago
-  POST http://127.0.0.1:8101/api/v1/pagos/4/aprobar [200 OK, 547B, 248ms]
+  POST http://127.0.0.1:8111/api/v1/pagos/4/aprobar [200 OK, 547B, 997ms]
   √  Responde 200
   √  Queda aprobado
 
 └ Subir otro comprobante
-  POST http://127.0.0.1:8101/api/v1/pagos [201 Created, 525B, 327ms]
+  POST http://127.0.0.1:8111/api/v1/pagos [201 Created, 525B, 1283ms]
   √  Responde 201
 
 └ Rechazar pago
-  POST http://127.0.0.1:8101/api/v1/pagos/5/rechazar [200 OK, 559B, 362ms]
+  POST http://127.0.0.1:8111/api/v1/pagos/5/rechazar [200 OK, 559B, 1150ms]
   √  Responde 200
   √  Queda rechazado
 
 └ Ver pago
-  GET http://127.0.0.1:8101/api/v1/pagos/5 [200 OK, 559B, 338ms]
+  GET http://127.0.0.1:8111/api/v1/pagos/5 [200 OK, 559B, 1522ms]
   √  Responde 200
   √  El cliente ve el motivo
 
 └ Listar pagos
-  GET http://127.0.0.1:8101/api/v1/pagos [200 OK, 880B, 287ms]
+  GET http://127.0.0.1:8111/api/v1/pagos [200 OK, 880B, 1443ms]
   √  Responde 200
   √  Hay dos comprobantes
 
 □ Archivos
 └ Subir archivo
-  POST http://127.0.0.1:8101/api/v1/archivos [201 Created, 410B, 341ms]
+  POST http://127.0.0.1:8111/api/v1/archivos [201 Created, 410B, 1307ms]
   √  Responde 201
 
 └ Descargar archivo
-  GET http://127.0.0.1:8101/api/v1/archivos/23 [200 OK, 2.36kB, 265ms]
+  GET http://127.0.0.1:8111/api/v1/archivos/23 [200 OK, 2.36kB, 1204ms]
   √  Responde 200
   √  Es la imagen subida
 
 └ Descargar archivo privado sin sesión
-  GET http://127.0.0.1:8101/api/v1/archivos/23 [404 Not Found, 298B, 338ms]
+  GET http://127.0.0.1:8111/api/v1/archivos/23 [404 Not Found, 298B, 960ms]
   √  Responde 404
   √  Código NO_ENCONTRADO
 
 □ Notificaciones push
 └ Registrar token push
-  POST http://127.0.0.1:8101/api/v1/push-tokens [201 Created, 351B, 242ms]
+  POST http://127.0.0.1:8111/api/v1/push-tokens [201 Created, 351B, 1337ms]
   √  Responde 201
 
 └ Quitar token push
-  DELETE http://127.0.0.1:8101/api/v1/push-tokens [204 No Content, 197B, 347ms]
+  DELETE http://127.0.0.1:8111/api/v1/push-tokens [204 No Content, 197B, 1134ms]
   √  Responde 204
 
 □ Limpieza
 └ Retirar el producto de prueba
-  DELETE http://127.0.0.1:8101/api/v1/productos/21 [200 OK, 511B, 262ms]
+  DELETE http://127.0.0.1:8111/api/v1/productos/21 [200 OK, 511B, 1341ms]
   √  Responde 200
 
-┌─────────────────────────┬────────────────────┬────────────────────┐
-│                         │           executed │             failed │
-├─────────────────────────┼────────────────────┼────────────────────┤
-│              iterations │                  1 │                  0 │
-├─────────────────────────┼────────────────────┼────────────────────┤
-│                requests │                 47 │                  0 │
-├─────────────────────────┼────────────────────┼────────────────────┤
-│            test-scripts │                 47 │                  0 │
-├─────────────────────────┼────────────────────┼────────────────────┤
-│      prerequest-scripts │                  4 │                  0 │
-├─────────────────────────┼────────────────────┼────────────────────┤
-│              assertions │                 84 │                  0 │
-├─────────────────────────┴────────────────────┴────────────────────┤
-│ total run duration: 18s                                           │
-├───────────────────────────────────────────────────────────────────┤
-│ total data received: 22.49kB (approx)                             │
-├───────────────────────────────────────────────────────────────────┤
-│ average response time: 300ms [min: 233ms, max: 550ms, s.d.: 68ms] │
-└───────────────────────────────────────────────────────────────────┘
+□ Cerrar sesión
+└ Cerrar sesión del cliente
+  POST http://127.0.0.1:8111/api/v1/auth/logout [204 No Content, 197B, 1486ms]
+  √  Responde 204
+
+└ Usar el token después de cerrar sesión
+  GET http://127.0.0.1:8111/api/v1/auth/yo [401 Unauthorized, 322B, 1049ms]
+  √  Responde 401
+  √  Código NO_AUTENTICADO
+
+┌─────────────────────────┬─────────────────────┬────────────────────┐
+│                         │            executed │             failed │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│              iterations │                   1 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│                requests │                  51 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│            test-scripts │                  51 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│      prerequest-scripts │                   4 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│              assertions │                  91 │                  0 │
+├─────────────────────────┴─────────────────────┴────────────────────┤
+│ total run duration: 1m 16.1s                                       │
+├────────────────────────────────────────────────────────────────────┤
+│ total data received: 23.2kB (approx)                               │
+├────────────────────────────────────────────────────────────────────┤
+│ average response time: 1391ms [min: 949ms, max: 2.3s, s.d.: 281ms] │
+└────────────────────────────────────────────────────────────────────┘
