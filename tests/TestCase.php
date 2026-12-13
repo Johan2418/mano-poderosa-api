@@ -6,9 +6,17 @@ use App\Models\Cliente;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Ninguna prueba debe llegar a Expo (ni a otra red) sin un Http::fake() explícito.
+        Http::preventStrayRequests();
+    }
+
     /** Autentica la siguiente petición con un token real de un administrador. */
     protected function comoAdmin(): static
     {

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClienteController;
 use App\Http\Controllers\Api\CuentaController;
 use App\Http\Controllers\Api\ProductoController;
+use App\Http\Controllers\Api\PushTokenController;
 use Illuminate\Support\Facades\Route;
 
 // Las rutas de la API se registran aquí (prefijo /api/v1).
@@ -43,4 +44,9 @@ Route::prefix('productos')->middleware('auth:sanctum')->controller(ProductoContr
         Route::post('{id}/imagen', 'imagen');
         Route::get('{id}/movimientos-stock', 'movimientosStock');
     });
+});
+
+Route::prefix('push-tokens')->middleware('auth:sanctum')->controller(PushTokenController::class)->group(function () {
+    Route::post('/', 'store');
+    Route::delete('/', 'destroy');
 });

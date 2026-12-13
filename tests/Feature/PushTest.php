@@ -1,0 +1,334 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Cliente;
+use App\Models\PushToken;
+use App\Models\Usuario;
+use App\Services\AvisosServicio;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Tests\TestCase;
+
+class PushTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const RUTA = '/api/v1/push-tokens';
+
+    private const EXPO = 'https://exp.host/--/api/v2/push/send';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests(); // también lo hace TestCase; aquí queda explícito
+        config(['manodura.expo_access_token' => null]);
+    }
+
+    private function avisos(): AvisosServicio
+    {
+        return $this->app->make(AvisosServicio::class);
+    }
+
+    private function token(Usuario $usuario, string $token): PushToken
+    {
+        return PushToken::create(['usuario_id' => $usuario->id, 'token' => $token]);
+    }
+
+    /** Respuesta de Expo con un ticket por mensaje enviado. */
+    private function tickets(array $respuestas = []): \Closure
+    {
+        return function (Request $peticion) use ($respuestas) {
+            $tickets = collect($peticion->data())->map(
+                fn ($mensaje) => $respuestas[$mensaje['to']] ?? ['status' => 'ok', 'id' => 'abc'],
+            )->all();
+
+            return Http::response(['data' => $tickets]);
+        };
+    }
+
+    // --- registro y baja ---
+
+    public function test_registrar_es_idempotente_y_reasigna(): void
+    {
+        $ana = Usuario::factory()->create();
+        $beto = Usuario::factory()->create();
+        $token = 'ExponentPushToken[compartido]';
+
+        $this->actingAs($ana, 'sanctum')->postJson(self::RUTA, ['token' => $token, 'plataforma' => 'android'])
+            ->assertCreated()
+            ->assertJsonPath('pushToken.token', $token)
+            ->assertJsonPath('pushToken.plataforma', 'android');
+        $this->actingAs($ana, 'sanctum')->postJson(self::RUTA, ['token' => $token])->assertCreated();
+        $this->assertSame(1, PushToken::count());
+
+        $respuesta = $this->actingAs($beto, 'sanctum')->postJson(self::RUTA, ['token' => $token, 'plataforma' => 'ios'])->assertCreated();
+
+        $this->assertSame(1, PushToken::count());
+        $this->assertSame($beto->id, PushToken::first()->usuario_id);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/', $respuesta->json('pushToken.actualizadoEn'));
+    }
+
+    public function test_registrar_valida_el_cuerpo(): void
+    {
+        $usuario = Usuario::factory()->create();
+
+        foreach ([[], ['token' => 'corto'], ['token' => str_repeat('a', 301)], ['token' => ['x']],
+            ['token' => 'ExponentPushToken[ok]', 'plataforma' => 'windows'], ['token' => 'ExponentPushToken[ok]', 'plataforma' => ['ios']]] as $cuerpo) {
+            $this->actingAs($usuario, 'sanctum')->postJson(self::RUTA, $cuerpo)
+                ->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION');
+        }
+        $this->assertSame(0, PushToken::count());
+    }
+
+    public function test_registrar_exige_sesion(): void
+    {
+        $this->postJson(self::RUTA, ['token' => 'ExponentPushToken[ana]'])->assertUnauthorized();
+    }
+
+    public function test_solo_el_dueno_quita_su_token(): void
+    {
+        $ana = Usuario::factory()->create();
+        $beto = Usuario::factory()->create();
+        $this->token($ana, 'ExponentPushToken[ana]');
+
+        $this->actingAs($beto, 'sanctum')->deleteJson(self::RUTA, ['token' => 'ExponentPushToken[ana]'])
+            ->assertNotFound()->assertJsonPath('error.codigo', 'NO_ENCONTRADO');
+        $this->assertSame(1, PushToken::count());
+
+        $this->actingAs($ana, 'sanctum')->deleteJson(self::RUTA, ['token' => 'ExponentPushToken[ana]'])->assertNoContent();
+        $this->assertSame(0, PushToken::count());
+    }
+
+    // --- envío ---
+
+    public function test_envia_a_expo_con_datos(): void
+    {
+        Http::fake([self::EXPO => $this->tickets()]);
+        $admin = Usuario::factory()->admin()->create();
+        $this->token($admin, 'ExponentPushToken[admin]');
+        $this->token(Usuario::factory()->create(), 'ExponentPushToken[cliente]');
+
+        $this->avisos()->avisarAdmins('Nuevo pedido', 'Ana hizo un pedido', ['tipo' => 'reserva', 'id' => 7]);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $p) => $p->url() === self::EXPO
+            && $p->method() === 'POST'
+            && json_decode($p->body(), true) === [[
+                'to' => 'ExponentPushToken[admin]',
+                'sound' => 'default',
+                'title' => 'Nuevo pedido',
+                'body' => 'Ana hizo un pedido',
+                'data' => ['tipo' => 'reserva', 'id' => 7],
+            ]]
+            && $p->header('Authorization') === []);
+    }
+
+    public function test_avisar_cliente_solo_envia_a_sus_tokens(): void
+    {
+        Http::fake([self::EXPO => $this->tickets()]);
+        $cliente = Cliente::factory()->create();
+        $usuario = Usuario::factory()->create();
+        $cliente->update(['usuario_id' => $usuario->id]);
+        $this->token($usuario, 'ExponentPushToken[mio]');
+        $this->token(Usuario::factory()->create(), 'ExponentPushToken[ajeno]');
+
+        $this->avisos()->avisarCliente($cliente->id, 'Tu pago fue aprobado', 'Gracias', []);
+
+        Http::assertSent(fn (Request $p) => array_column($p->data(), 'to') === ['ExponentPushToken[mio]']);
+    }
+
+    public function test_los_datos_vacios_viajan_como_objeto(): void
+    {
+        Http::fake([self::EXPO => $this->tickets()]);
+        $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken[admin]');
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        Http::assertSent(fn (Request $p) => str_contains($p->body(), '"data":{}'));
+    }
+
+    public function test_envia_el_token_de_acceso_solo_si_existe(): void
+    {
+        config(['manodura.expo_access_token' => 'secreto']);
+        Http::fake([self::EXPO => $this->tickets()]);
+        $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken[admin]');
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        Http::assertSent(fn (Request $p) => $p->header('Authorization') === ['Bearer secreto']);
+    }
+
+    public function test_ignora_tokens_que_no_son_de_expo(): void
+    {
+        Http::fake([self::EXPO => $this->tickets()]);
+        $admin = Usuario::factory()->admin()->create();
+        foreach (['ExpoPushToken[nuevo]', 'ExponentPushToken[viejo]', 'cualquier-cosa-larga', 'ExponentPushToken[sin-cierre', 'FooPushToken[x]'] as $t) {
+            $this->token($admin, $t);
+        }
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        Http::assertSent(function (Request $p) {
+            $para = array_column($p->data(), 'to');
+            sort($para);
+
+            return $para === ['ExpoPushToken[nuevo]', 'ExponentPushToken[viejo]'];
+        });
+    }
+
+    public function test_sin_tokens_no_llama_a_expo(): void
+    {
+        Http::fake();
+        $this->avisos()->avisarAdmins('T', 'C', []);
+        $this->avisos()->avisarCliente(Cliente::factory()->create()->id, 'T', 'C', []);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_envia_en_lotes_de_100(): void
+    {
+        Http::fake([self::EXPO => $this->tickets()]);
+        $admin = Usuario::factory()->admin()->create();
+        DB::table('push_tokens')->insert(array_map(
+            fn ($i) => ['usuario_id' => $admin->id, 'token' => "ExponentPushToken[t$i]"],
+            range(1, 250),
+        ));
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        $tamanos = [];
+        Http::assertSentCount(3);
+        Http::assertSent(function (Request $p) use (&$tamanos) {
+            $tamanos[] = count($p->data());
+
+            return true;
+        });
+        sort($tamanos);
+        $this->assertSame([50, 100, 100], $tamanos);
+    }
+
+    // --- fallos ---
+
+    public function test_expo_caido_no_lanza(): void
+    {
+        $intentos = 0;
+        Http::fake([self::EXPO => function () use (&$intentos) {
+            $intentos++;
+            throw new ConnectionException('sin red');
+        }]);
+        $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken[admin]');
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        $this->assertSame(1, $intentos);
+        $this->assertSame(1, PushToken::count());
+    }
+
+    public function test_un_fallo_de_conexion_corta_los_lotes_restantes(): void
+    {
+        $intentos = 0;
+        Http::fake([self::EXPO => function () use (&$intentos) {
+            $intentos++;
+            throw new ConnectionException('sin red');
+        }]);
+        $admin = Usuario::factory()->admin()->create();
+        DB::table('push_tokens')->insert(array_map(
+            fn ($i) => ['usuario_id' => $admin->id, 'token' => "ExponentPushToken[t$i]"],
+            range(1, 250),
+        ));
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        $this->assertSame(1, $intentos);
+    }
+
+    public function test_un_lote_con_error_http_no_detiene_el_siguiente(): void
+    {
+        Http::fake([self::EXPO => Http::sequence()->push('caído', 500)->push(['data' => []])]);
+        $admin = Usuario::factory()->admin()->create();
+        DB::table('push_tokens')->insert(array_map(
+            fn ($i) => ['usuario_id' => $admin->id, 'token' => "ExponentPushToken[t$i]"],
+            range(1, 150),
+        ));
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_respuestas_mal_formadas_no_lanzan(): void
+    {
+        foreach (['no es json', ['data' => 'x'], ['errors' => [['code' => 'PUSH_TOO_MANY_EXPERIENCE_IDS']]], ['data' => [['status' => 'ok']]], ['data' => [null, 5]]] as $cuerpo) {
+            Http::fake([self::EXPO => Http::response($cuerpo)]);
+            $this->token(Usuario::factory()->admin()->create(), 'ExponentPushToken['.uniqid().']');
+
+            $this->avisos()->avisarAdmins('T', 'C', []);
+        }
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_un_error_de_base_de_datos_no_lanza(): void
+    {
+        Http::fake();
+        Log::spy();
+        DB::beforeExecuting(fn () => throw new \PDOException('base caída'));
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+        $this->avisos()->avisarCliente(1, 'T', 'C', []);
+
+        Http::assertNothingSent();
+        Log::shouldHaveReceived('warning')->twice();
+    }
+
+    public function test_borra_token_no_registrado(): void
+    {
+        Http::fake([self::EXPO => $this->tickets([
+            'ExponentPushToken[muerto]' => ['status' => 'error', 'message' => 'no registrado', 'details' => ['error' => 'DeviceNotRegistered']],
+            'ExponentPushToken[otro]' => ['status' => 'error', 'message' => 'mensaje largo', 'details' => ['error' => 'MessageTooBig']],
+        ])]);
+        $admin = Usuario::factory()->admin()->create();
+        foreach (['muerto', 'otro', 'vivo'] as $t) {
+            $this->token($admin, "ExponentPushToken[$t]");
+        }
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        $this->assertEqualsCanonicalizing(
+            ['ExponentPushToken[otro]', 'ExponentPushToken[vivo]'],
+            PushToken::pluck('token')->all(),
+        );
+    }
+
+    public function test_el_registro_no_incluye_el_token_completo(): void
+    {
+        $completo = 'ExponentPushToken[abcdefghijklmnopqrstuvwxyz0123456789]';
+        Http::fake([self::EXPO => $this->tickets([
+            $completo => ['status' => 'error', 'message' => "\"$completo\" is not a registered push notification recipient", 'details' => ['error' => 'DeviceNotRegistered']],
+        ])]);
+        $textos = [];
+        Log::shouldReceive('warning')->andReturnUsing(function ($mensaje, $contexto = []) use (&$textos) {
+            $textos[] = $mensaje.json_encode($contexto);
+        });
+        $this->token(Usuario::factory()->admin()->create(), $completo);
+
+        $this->avisos()->avisarAdmins('T', 'C', []);
+
+        $this->assertNotEmpty($textos);
+        foreach ($textos as $texto) {
+            $this->assertStringNotContainsString($completo, $texto);
+            $this->assertStringNotContainsString('0123456789', $texto);
+        }
+    }
+
+    public function test_las_peticiones_reales_estan_bloqueadas_en_las_pruebas(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Http::get('https://exp.host/--/api/v2/push/send');
+    }
+}
