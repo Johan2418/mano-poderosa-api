@@ -30,6 +30,10 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
+        if (config('manodura.sembrar_demo') && app()->isProduction()) {
+            throw new RuntimeException('SEMBRAR_DEMO no se admite en producción: los clientes demo usan una clave conocida. Cámbiala a false.');
+        }
+
         DB::transaction(function () {
             $this->sembrarAdministrador();
             $this->sembrarProductos();
@@ -43,7 +47,14 @@ class DatabaseSeeder extends Seeder
     {
         $admin = config('manodura.admin');
         $correo = mb_strtolower((string) $admin['correo']);
-        if ($correo !== '' && Usuario::where('correo', $correo)->exists()) {
+        $existente = $correo === '' ? null : Usuario::where('correo', $correo)->first();
+        if ($existente) {
+            if ($existente->rol !== 'admin') {
+                // No se asciende sola: cualquiera pudo registrarse antes con ese correo.
+                throw new RuntimeException(
+                    "El correo de ADMIN_CORREO ya pertenece a una cuenta con rol \"{$existente->rol}\". No se convierte en administrador: usa otro correo.",
+                );
+            }
             $this->aviso("Administrador {$correo} ya existe.");
 
             return;

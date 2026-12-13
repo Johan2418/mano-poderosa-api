@@ -159,6 +159,47 @@ class EsquemaTest extends TestCase
         $this->assertSame(3, Producto::find(1)->stock);
     }
 
+    #[DataProvider('entornos')]
+    public function test_sembrado_falla_si_el_correo_del_administrador_es_de_un_cliente(string $entorno): void
+    {
+        $this->app->detectEnvironment(fn () => $entorno);
+        $cliente = Usuario::factory()->create(['correo' => 'dueno@example.com']);
+        config(['manodura.admin.correo' => 'Dueno@example.com', 'manodura.admin.clave' => 'Una-clave-larga-2026']);
+
+        $mensaje = $this->errorDelSembrado();
+
+        $this->assertStringContainsString('ADMIN_CORREO', $mensaje);
+        $this->assertStringNotContainsString('Una-clave-larga-2026', $mensaje);
+        $this->assertSame('cliente', $cliente->refresh()->rol);
+        $this->assertSame(0, Usuario::where('rol', 'admin')->count());
+        $this->assertSame(0, Producto::count());
+    }
+
+    public static function entornos(): array
+    {
+        return ['local' => ['local'], 'producción' => ['production']];
+    }
+
+    public function test_sembrado_en_produccion_rechaza_los_clientes_demo(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['manodura.sembrar_demo' => true, 'manodura.admin.clave' => 'Una-clave-larga-2026']);
+
+        $this->assertStringContainsString('SEMBRAR_DEMO', $this->errorDelSembrado());
+        $this->assertSame(0, Usuario::count());
+        $this->assertSame(0, Producto::count());
+    }
+
+    private function errorDelSembrado(): string
+    {
+        try {
+            $this->app->make(DatabaseSeeder::class)->run();
+        } catch (RuntimeException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Se esperaba que el sembrado fallara.');
+    }
+
     public function test_sembrado_demo_crea_clientes_solo_si_se_pide(): void
     {
         config(['manodura.sembrar_demo' => true]);
