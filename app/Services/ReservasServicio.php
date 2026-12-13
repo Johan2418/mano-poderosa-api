@@ -259,14 +259,20 @@ class ReservasServicio
             }
 
             ['cargo' => $cargo, 'pago' => $pago] = ReglasReserva::efectosDeEntrega($total, $forma, $datos['montoPagado']);
-            $reserva->update([
+            // Condicionada al estado esperado (como el AND estado de Node): si no cambia ninguna fila, nada se guarda.
+            $cambiadas = Reserva::whereKey($id)->where('estado', ReglasReserva::LISTA)->update([
                 'estado' => ReglasReserva::ENTREGADA,
                 'forma_pago' => $forma,
                 'monto_pagado' => number_format($pago, 2, '.', ''),
                 'comprobante_archivo_id' => $comprobanteId,
                 'entregada_por' => $usuario->id,
                 'entregada_en' => now(),
+                Reserva::UPDATED_AT => now(),
             ]);
+            if ($cambiadas === 0) {
+                throw $this->transicionInvalida('Solo se puede entregar una reserva "Lista para retirar".', $reserva);
+            }
+            $reserva->refresh();
 
             $this->cuentas->anotar($reserva->cliente_id, 'cargo', $cargo, 'reserva', (string) $id, "Reserva #{$id} entregada", $usuario->id);
             if ($pago > 0) {

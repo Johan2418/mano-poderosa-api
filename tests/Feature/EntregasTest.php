@@ -103,6 +103,27 @@ class EntregasTest extends TestCase
         $this->assertSame(2, Movimiento::count());
     }
 
+    public function test_si_el_estado_cambia_antes_de_guardar_no_se_entrega_ni_se_anota_nada(): void
+    {
+        $reserva = $this->lista();
+        $hecho = false;
+        // Simula un cambio de estado entre la comprobación y el UPDATE de la entrega.
+        DB::beforeExecuting(function (string $sql) use (&$hecho, $reserva) {
+            if (! $hecho && str_contains($sql, '"entregada_en"')) {
+                $hecho = true;
+                DB::table('reservas')->where('id', $reserva->id)->update(['estado' => 'Cancelada']);
+            }
+        });
+
+        $this->error($this->entregar($reserva, ['codigo' => self::CODIGO, 'formaPago' => 'efectivo']), 409, 'TRANSICION_INVALIDA');
+
+        $this->assertTrue($hecho);
+        // La transacción entera se deshizo (también el cambio simulado).
+        $this->assertSame('Lista para retirar', $reserva->fresh()->estado);
+        $this->assertNull($reserva->fresh()->forma_pago);
+        $this->assertSame(0, Movimiento::count());
+    }
+
     public function test_el_codigo_conserva_los_ceros_y_se_compara_como_texto(): void
     {
         $reserva = $this->lista();
@@ -391,7 +412,17 @@ class EntregasTest extends TestCase
 
         $this->entregar($reserva, ['codigo' => '0043', 'formaPago' => 'efectivo'])->assertStatus(409);
         $this->entregar($reserva, ['codigo' => self::CODIGO, 'formaPago' => 'credito', 'comprobanteArchivoId' => 999999])->assertStatus(404);
+        // Un fallo real sí se registra: el reporte de la excepción no debe contener el código.
+        $inserciones = 0;
+        DB::beforeExecuting(function (string $sql) use (&$inserciones) {
+            if (str_contains($sql, 'insert into "movimientos"') && ++$inserciones === 2) {
+                throw new RuntimeException('base caída');
+            }
+        });
+        $this->entregar($reserva, ['codigo' => self::CODIGO, 'formaPago' => 'efectivo'])->assertStatus(500);
 
+        $this->assertNotEmpty($escrito);
+        $this->assertStringContainsString('base caída', implode('|', $escrito));
         $this->assertStringNotContainsString(self::CODIGO, implode('|', $escrito));
         $this->assertStringNotContainsString('0043', implode('|', $escrito));
     }
