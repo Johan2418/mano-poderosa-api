@@ -31,6 +31,15 @@ class InfraestructuraTest extends TestCase
             ->assertJsonPath('error.codigo', 'JSON_INVALIDO');
     }
 
+    public function test_un_json_escalar_es_un_error_de_validacion(): void
+    {
+        foreach (['5', '"texto"', 'null'] as $cuerpo) {
+            $this->call('POST', '/api/v1/auth/login', [], [], [], ['CONTENT_TYPE' => 'application/json'], $cuerpo)
+                ->assertStatus(400)
+                ->assertJsonPath('error.codigo', 'VALIDACION');
+        }
+    }
+
     public function test_cuerpo_demasiado_grande(): void
     {
         $cuerpo = json_encode(['relleno' => str_repeat('a', 101 * 1024)]);
@@ -38,6 +47,32 @@ class InfraestructuraTest extends TestCase
         $this->call('POST', '/api/v1/nada', [], [], [], ['CONTENT_TYPE' => 'application/json'], $cuerpo)
             ->assertStatus(413)
             ->assertJsonPath('error.codigo', 'CUERPO_DEMASIADO_GRANDE');
+    }
+
+    public function test_los_rechazos_tempranos_llevan_la_cabecera_cors(): void
+    {
+        $json = ['CONTENT_TYPE' => 'application/json', 'HTTP_ORIGIN' => 'https://app.example.com'];
+        $casos = [
+            [400, 'JSON_INVALIDO', '{mal', []],
+            [400, 'VALIDACION', '{"correo":"a\\u0000"}', []],
+            [413, 'CUERPO_DEMASIADO_GRANDE', json_encode(['relleno' => str_repeat('a', 101 * 1024)]), []],
+            // Más que post_max_size: el límite de JSON se comprueba antes que el de archivos.
+            [413, 'CUERPO_DEMASIADO_GRANDE', json_encode(['relleno' => str_repeat('a', 101 * 1024)]), ['CONTENT_LENGTH' => PHP_INT_MAX]],
+        ];
+
+        foreach ($casos as [$estado, $codigo, $cuerpo, $servidor]) {
+            $this->call('POST', '/api/v1/auth/login', [], [], [], $json + $servidor, $cuerpo)
+                ->assertStatus($estado)
+                ->assertJsonPath('error.codigo', $codigo)
+                ->assertHeader('Access-Control-Allow-Origin', '*');
+        }
+    }
+
+    public function test_salud_lleva_la_cabecera_cors(): void
+    {
+        $this->getJson('/salud', ['Origin' => 'https://app.example.com'])
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*');
     }
 
     public function test_error_interno_no_expone_detalles(): void

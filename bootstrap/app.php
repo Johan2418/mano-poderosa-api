@@ -13,6 +13,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
@@ -32,10 +33,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Global (no del grupo api) para que también valide las rutas inexistentes.
-        // Orden: primero valida el JSON y luego rechaza los nulos, antes de TrimStrings
-        // (trim() también quita los \0 de los extremos y los ocultaría).
-        $middleware->prepend(RechazarNulos::class);
-        $middleware->prepend(ValidarCuerpoJson::class);
+        // Después de HandleCors, para que sus respuestas lleven la cabecera CORS. Orden: primero
+        // valida el JSON y luego rechaza los nulos, antes de ValidatePostSize (que respondería
+        // ARCHIVO_DEMASIADO_GRANDE a un JSON enorme) y de TrimStrings (trim() también quita los
+        // \0 de los extremos y los ocultaría).
+        $middleware->insertAfter(HandleCors::class, [ValidarCuerpoJson::class, RechazarNulos::class]);
 
         // Un proxy delante (Render, etc.), como `trust proxy: 1` de Express: solo se confía
         // en el par directo (REMOTE_ADDR), así la IP es la última entrada de X-Forwarded-For
