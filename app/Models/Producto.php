@@ -18,7 +18,7 @@ class Producto extends Model
 
     protected $table = 'productos';
 
-    protected $fillable = ['nombre', 'codigo_barras', 'precio', 'stock', 'imagen_url', 'latitud', 'longitud', 'precision', 'activo'];
+    protected $fillable = ['nombre', 'codigo_barras', 'precio', 'stock', 'imagen_url', 'latitud', 'longitud', 'precision', 'activo', 'fecha_vencimiento', 'stock_minimo'];
 
     protected function casts(): array
     {
@@ -29,6 +29,8 @@ class Producto extends Model
             'longitud' => 'float',
             'precision' => 'float',
             'activo' => 'boolean',
+            'fecha_vencimiento' => 'date',
+            'stock_minimo' => 'integer',
         ];
     }
 }

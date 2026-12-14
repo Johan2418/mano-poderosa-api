@@ -4,6 +4,16 @@ return [
     // Horas que tiene el cliente para retirar una reserva.
     'reserva_horas_vencimiento' => (int) env('RESERVA_HORAS_VENCIMIENTO', 24),
 
+    // Zona horaria de la tienda: define qué es "hoy" para los vencimientos, el aviso diario y las estadísticas.
+    // La aplicación sigue en UTC.
+    'tienda_zona_horaria' => env('TIENDA_ZONA_HORARIA', 'America/Guayaquil'),
+
+    // Días de anticipación con que se avisa al administrador de los productos por vencer.
+    'dias_aviso_vencimiento' => max(0, (int) env('DIAS_AVISO_VENCIMIENTO', 7)),
+
+    // Horas antes del vencimiento de una reserva en que se avisa al cliente (0 = no avisar).
+    'aviso_reserva_horas_antes' => max(0, (int) env('AVISO_RESERVA_HORAS_ANTES', 3)),
+
     // Límite de crédito (en dólares) para clientes sin límite propio.
     'limite_credito_defecto' => (float) env('LIMITE_CREDITO_DEFECTO', 50),
 

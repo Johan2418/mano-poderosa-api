@@ -56,7 +56,7 @@ class ProductosTest extends TestCase
         $this->assertSame(1.75, $papas['precio']);
         $this->assertSame(4, $papas['stock']);
         $this->assertSame(
-            ['id', 'nombre', 'codigoBarras', 'precio', 'stock', 'imagenUrl', 'latitud', 'longitud', 'precision', 'activo', 'creadoEn', 'actualizadoEn'],
+            ['id', 'nombre', 'codigoBarras', 'precio', 'stock', 'imagenUrl', 'latitud', 'longitud', 'precision', 'activo', 'fechaVencimiento', 'stockMinimo', 'diasParaVencer', 'creadoEn', 'actualizadoEn'],
             array_keys($papas),
         );
         $this->assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/', $papas['creadoEn']);

@@ -10,6 +10,13 @@ abstract class ProductoRequest extends FormRequest
 {
     protected const PRECIO_MAXIMO = 9999999999;
 
+    public const STOCK_MINIMO_MAXIMO = 100000;
+
+    /** Rango de fechas de vencimiento admitido (también fechas pasadas: el producto ya venció). */
+    private const FECHA_MINIMA = '2000-01-01';
+
+    private const FECHA_MAXIMA = '2099-12-31';
+
     /** @var array<string, string> Nombre en el JSON => columna. */
     private const COLUMNAS = [
         'nombre' => 'nombre',
@@ -19,6 +26,8 @@ abstract class ProductoRequest extends FormRequest
         'latitud' => 'latitud',
         'longitud' => 'longitud',
         'precision' => 'precision',
+        'fechaVencimiento' => 'fecha_vencimiento',
+        'stockMinimo' => 'stock_minimo',
     ];
 
     public function rules(): array
@@ -34,6 +43,12 @@ abstract class ProductoRequest extends FormRequest
             'latitud' => [...$enviado, 'bail', 'nullable', 'numeric', $this->finito(...)],
             'longitud' => [...$enviado, 'bail', 'nullable', 'numeric', $this->finito(...)],
             'precision' => [...$enviado, 'bail', 'nullable', 'numeric', $this->finito(...)],
+            // Solo texto AAAA-MM-DD con una fecha que exista (2026-02-30 no).
+            'fechaVencimiento' => [
+                ...$enviado, 'bail', 'nullable', 'string', 'regex:/^\d{4}-\d{2}-\d{2}\z/', 'date_format:Y-m-d',
+                'after_or_equal:'.self::FECHA_MINIMA, 'before_or_equal:'.self::FECHA_MAXIMA,
+            ],
+            'stockMinimo' => [...$enviado, 'bail', 'nullable', 'integer', 'min:0', 'max:'.self::STOCK_MINIMO_MAXIMO],
         ];
     }
 
@@ -52,6 +67,14 @@ abstract class ProductoRequest extends FormRequest
             'latitud.numeric' => 'La latitud debe ser un número.',
             'longitud.numeric' => 'La longitud debe ser un número.',
             'precision.numeric' => 'La precisión debe ser un número.',
+            'fechaVencimiento.string' => 'La fecha de vencimiento debe tener el formato AAAA-MM-DD.',
+            'fechaVencimiento.regex' => 'La fecha de vencimiento debe tener el formato AAAA-MM-DD.',
+            'fechaVencimiento.date_format' => 'La fecha de vencimiento no es una fecha válida.',
+            'fechaVencimiento.after_or_equal' => 'La fecha de vencimiento debe estar entre 2000 y 2099.',
+            'fechaVencimiento.before_or_equal' => 'La fecha de vencimiento debe estar entre 2000 y 2099.',
+            'stockMinimo.integer' => 'El stock mínimo debe ser un número entero.',
+            'stockMinimo.min' => 'El stock mínimo no puede ser negativo.',
+            'stockMinimo.max' => 'El stock mínimo no puede superar '.self::STOCK_MINIMO_MAXIMO.'.',
         ];
     }
 
@@ -92,6 +115,7 @@ abstract class ProductoRequest extends FormRequest
             $datos[$columna] = match ($campo) {
                 'precio' => self::redondear((float) $valor),
                 'latitud', 'longitud', 'precision' => $valor === null ? null : (float) $valor,
+                'stockMinimo' => $valor === null ? null : (int) $valor,
                 default => $valor,
             };
         }

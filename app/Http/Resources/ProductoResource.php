@@ -23,6 +23,9 @@ class ProductoResource extends JsonResource
             'longitud' => $this->longitud,
             'precision' => $this->precision,
             'activo' => $this->activo,
+            'fechaVencimiento' => $this->fecha_vencimiento?->format('Y-m-d'),
+            'stockMinimo' => $this->stock_minimo,
+            'diasParaVencer' => Fecha::diasDesdeHoy($this->fecha_vencimiento),
             'creadoEn' => Fecha::iso($this->creado_en),
             'actualizadoEn' => Fecha::iso($this->actualizado_en),
         ];
