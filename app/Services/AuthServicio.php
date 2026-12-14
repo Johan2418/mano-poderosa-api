@@ -35,6 +35,10 @@ class AuthServicio
         if (! $valida) {
             throw ErrorApp::noAutenticado('Correo o clave incorrectos.');
         }
+        // Si cambió BCRYPT_ROUNDS, el hash se rehace con la clave que acaba de llegar (una sola vez).
+        if (Hash::needsRehash($usuario->clave_hash)) {
+            $usuario->update(['clave_hash' => Hash::make($clave)]);
+        }
 
         return ['token' => $this->emitirToken($usuario), 'usuario' => $usuario];
     }
