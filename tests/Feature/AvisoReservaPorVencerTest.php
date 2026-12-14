@@ -79,6 +79,23 @@ class AvisoReservaPorVencerTest extends TestCase
         $this->assertEquals(now(), $reserva->fresh()->aviso_vencimiento_en);
     }
 
+    public function test_sin_token_no_se_marca_y_al_registrar_uno_se_avisa(): void
+    {
+        $this->fakeExpo();
+        PushToken::where('usuario_id', $this->ana->usuario_id)->delete();
+        $reserva = $this->reserva('2026-12-13T19:30:00Z');
+
+        $this->assertSame(0, $this->servicio()->avisarPorVencer());
+        $this->comoCliente($this->ana)->getJson('/api/v1/reservas')->assertOk();
+        $this->assertNull($reserva->fresh()->aviso_vencimiento_en);
+        Http::assertNothingSent();
+
+        $this->comoCliente($this->ana)->postJson('/api/v1/push-tokens', ['token' => 'ExponentPushToken[ana-nuevo]'])->assertCreated();
+
+        $this->assertSame([['ExponentPushToken[ana-nuevo]', $reserva->id]], array_map(fn ($m) => [$m['to'], $m['data']['reservaId']], $this->enviados()));
+        $this->assertNotNull($reserva->fresh()->aviso_vencimiento_en);
+    }
+
     public function test_las_reservas_sin_token_no_ocupan_el_tope_del_camino_perezoso(): void
     {
         $this->fakeExpo();

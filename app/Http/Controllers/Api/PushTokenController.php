@@ -7,15 +7,19 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\QuitarPushTokenRequest;
 use App\Http\Requests\RegistrarPushTokenRequest;
 use App\Models\PushToken;
+use App\Services\ProductosServicio;
+use App\Services\ReservasServicio;
 use App\Support\Fecha;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
+use function Illuminate\Support\defer;
+
 /** Token Expo del dispositivo del usuario en sesión. */
 class PushTokenController extends Controller
 {
-    public function store(RegistrarPushTokenRequest $peticion): JsonResponse
+    public function store(RegistrarPushTokenRequest $peticion, ProductosServicio $productos, ReservasServicio $reservas): JsonResponse
     {
         // Un solo UPSERT atómico: si el token ya existía (otro usuario en el mismo celular) se reasigna.
         $fila = DB::selectOne(
@@ -26,6 +30,10 @@ class PushTokenController extends Controller
             [$peticion->user()->id, $peticion->validated('token'), $peticion->validated('plataforma')],
         );
         $pushToken = (new PushToken)->newFromBuilder((array) $fila);
+        // Los avisos de vencimiento que esperaban un dispositivo salen ahora, no en la próxima consulta.
+        defer($peticion->user()->rol === 'admin'
+            ? fn () => $productos->avisarPorVencerSinFallar()
+            : fn () => $reservas->avisarPorVencerSinFallar());
 
         return response()->json(['pushToken' => [
             'id' => $pushToken->id,

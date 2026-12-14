@@ -196,6 +196,24 @@ class AvisoProductosPorVencerTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_sin_tokens_de_administrador_no_marca_el_dia_y_al_registrar_uno_se_avisa(): void
+    {
+        $this->fakeExpo();
+        PushToken::whereHas('usuario', fn ($q) => $q->where('rol', 'admin'))->delete();
+        $this->producto('Leche', '2026-12-15');
+
+        // La app lista productos antes de registrar el token del dispositivo.
+        $this->comoAdmin()->getJson('/api/v1/productos')->assertOk();
+        $this->assertFalse($this->servicio()->avisarPorVencer());
+        $this->assertSame(0, DB::table('avisos_diarios')->count());
+        Http::assertNothingSent();
+
+        $this->comoAdmin()->postJson('/api/v1/push-tokens', ['token' => 'ExponentPushToken[nuevo]'])->assertCreated();
+
+        $this->assertSame(['ExponentPushToken[nuevo]'], array_column($this->enviados(), 'to'));
+        $this->assertSame('2026-12-13', DB::table('avisos_diarios')->value('dia'));
+    }
+
     public function test_si_nadie_recibe_el_aviso_la_marca_se_deshace(): void
     {
         // Hay un token de administrador, pero no es de Expo: el aviso no se arma para nadie.
@@ -208,6 +226,18 @@ class AvisoProductosPorVencerTest extends TestCase
         $this->assertSame('2026-12-12', DB::table('avisos_diarios')->value('dia'));
         Http::assertNothingSent();
     }
+
+    public function test_un_cliente_que_registra_su_token_no_dispara_el_aviso_de_productos(): void
+    {
+        $this->fakeExpo();
+        $this->producto('Leche', '2026-12-15');
+
+        $this->comoCliente()->postJson('/api/v1/push-tokens', ['token' => 'ExponentPushToken[cliente-nuevo]'])->assertCreated();
+
+        Http::assertNothingSent();
+    }
+
+    // --- programador ---
 
     public function test_el_comando_avisa_y_esta_programado_en_la_zona_de_la_tienda(): void
     {
