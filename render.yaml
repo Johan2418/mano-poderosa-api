@@ -55,6 +55,13 @@ services:
         value: "50"
       - key: INTERVALO_VENCIMIENTO_MINUTOS
         value: "5"
+      # "Hoy" de la tienda para vencimientos, aviso diario y estadísticas (el servidor sigue en UTC).
+      - key: TIENDA_ZONA_HORARIA
+        value: America/Guayaquil
+      - key: DIAS_AVISO_VENCIMIENTO
+        value: "7"
+      - key: AVISO_RESERVA_HORAS_ANTES
+        value: "3"
       # Cada 15 minutos: rechazos por correo e IP, y total por IP (un aula entera comparte una).
       - key: LIMITE_INTENTOS_CORREO
         value: "10"

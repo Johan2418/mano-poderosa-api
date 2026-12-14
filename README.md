@@ -3,7 +3,7 @@
 API REST de la app móvil **Mano Poderosa**: tienda de barrio con reservas para retirar en el local y crédito "fiado". Reemplaza al backend Node con el mismo contrato HTTP. Los nombres técnicos (servicio, base de datos, repositorio) conservan `mano-dura`.
 
 - **Stack:** PHP 8.4, Laravel 13, Sanctum (tokens opacos, no JWT), PostgreSQL. Los archivos se guardan en la base.
-- **Endpoints:** 38, en [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
+- **Endpoints:** 40, en [`docs/API.md`](docs/API.md), con las diferencias respecto del backend Node.
 - **Postman:** [`docs/postman/ManoDura.postman_collection.json`](docs/postman/ManoDura.postman_collection.json), un recorrido completo con comprobaciones ([cómo ejecutarlo](#postman-y-newman)).
 - **Evidencia:** [`docs/evidencias/`](docs/evidencias/newman-resumen.md).
 
@@ -23,7 +23,7 @@ php artisan key:generate
 php artisan migrate --seed    # tablas, administrador y 5 productos iniciales
 php artisan db:seed --class=DemoSeeder   # opcional: datos de demostración
 php artisan serve             # http://localhost:8000
-php artisan schedule:work     # opcional, en otra terminal: vence reservas cada 5 minutos
+php artisan schedule:work     # opcional, en otra terminal: vence reservas y envía los avisos de vencimiento
 ```
 
 Comprobar: `curl http://localhost:8000/salud` → `{"estado":"ok","baseDatos":"ok",…}`.
@@ -83,7 +83,7 @@ La app se compila con `EXPO_PUBLIC_API_URL=http://<IP-de-la-PC>:8000` (en un emu
 | `rosa.demo@example.com` | Una solicitud Lista para retirar, una Cancelada y una Vencida. |
 | Don Luis | Cliente de mostrador, sin cuenta, con una compra fiada. |
 
-Agrega 15 productos con imagen y código de barras (uno agotado). Personas, teléfonos y comprobantes son ficticios, y los códigos son del rango interno `20`: no corresponden a productos reales.
+Agrega 15 productos con imagen y código de barras (uno agotado). Uno ya venció, dos vencen dentro del plazo de aviso (mañana y en 3 días), el resto lejos o sin fecha, y la panela tiene un stock mínimo propio (8) que la muestra como stock bajo; las fechas se cuentan desde el día en que se siembra. Personas, teléfonos y comprobantes son ficticios, y los códigos son del rango interno `20`: no corresponden a productos reales.
 
 - Todo se crea con los servicios de la aplicación, así que el stock y la deuda cuadran con sus movimientos. No envía avisos push.
 - Repetirlo no duplica ni cambia nada. Para volver al punto de partida hay que usar una base nueva, o `php artisan migrate:fresh --seed`, que **borra todos los datos**.
@@ -101,7 +101,7 @@ php artisan test
 
 ### Postman y Newman
 
-La colección registra un cliente ficticio y recorre los 38 endpoints, incluidos varios errores esperados. Solo necesita las credenciales del administrador, que se leen de variables y no se guardan en el archivo. Crea datos: usar una base de desarrollo.
+La colección registra un cliente ficticio y recorre los 40 endpoints, incluidos varios errores esperados. Solo necesita las credenciales del administrador, que se leen de variables y no se guardan en el archivo. Crea datos: usar una base de desarrollo.
 
 ```bash
 # Con el servidor en marcha y Node.js instalado
@@ -110,7 +110,7 @@ npx newman@6 run docs/postman/ManoDura.postman_collection.json --working-dir doc
   --env-var "adminCorreo=$ADMIN_CORREO" --env-var "adminClave=$ADMIN_CLAVE"
 ```
 
-En Postman: importar la colección, crear un entorno con `baseUrl`, `adminCorreo` y `adminClave`, y ejecutar las carpetas en orden. Cada ejecución hace 3 registros o inicios de sesión, muy por debajo de los [límites de intentos](#límite-de-intentos).
+En Postman: importar la colección, crear un entorno con `baseUrl`, `adminCorreo` y `adminClave`, y ejecutar las carpetas en orden. Cada ejecución hace 4 registros o inicios de sesión y 2 cambios de clave, muy por debajo de los [límites de intentos](#límite-de-intentos).
 
 No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: incluyen los tokens y las claves.
 
@@ -139,17 +139,20 @@ No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: in
 | `RESERVA_HORAS_VENCIMIENTO` | No | `24` | Plazo para retirar. |
 | `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
 | `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
-| `LIMITE_INTENTOS_CORREO` | No | `10` | Rechazos de login o registro por correo e IP cada 15 minutos. Ver [Límite de intentos](#límite-de-intentos). |
-| `LIMITE_INTENTOS_IP` | No | `300` | Intentos de login y registro por IP cada 15 minutos, correctos o no. |
+| `LIMITE_INTENTOS_CORREO` | No | `10` | Rechazos de login, registro o cambio de clave por correo e IP cada 15 minutos. Ver [Límite de intentos](#límite-de-intentos). |
+| `LIMITE_INTENTOS_IP` | No | `300` | Intentos de login, registro y cambio de clave por IP cada 15 minutos, correctos o no. |
+| `TIENDA_ZONA_HORARIA` | No | `America/Guayaquil` | Zona de la tienda: define "hoy" para `diasParaVencer`, el aviso diario y `/estadisticas`. El servidor sigue en UTC. |
+| `DIAS_AVISO_VENCIMIENTO` | No | `7` | Días de anticipación del aviso de productos por vencer. |
+| `AVISO_RESERVA_HORAS_ANTES` | No | `3` | Se avisa al cliente cuando a su reserva le faltan menos de estas horas para vencer. `0` lo desactiva. |
 | `EXPO_ACCESS_TOKEN` | No | — | Solo si la cuenta de Expo exige token para enviar avisos. |
 
 ### Límite de intentos
 
-Login y registro tienen dos límites, que se cuentan cada 15 minutos. Al superarlos responden `429 DEMASIADOS_INTENTOS`.
+Login, registro y cambio de clave (`POST /auth/clave`) tienen dos límites, que se cuentan cada 15 minutos. Al superarlos responden `429 DEMASIADOS_INTENTOS`.
 
 | Límite | Clave | Qué cuenta | Por defecto |
 |---|---|---|---|
-| Estricto | correo (en minúsculas) + IP | Solo los rechazos: clave incorrecta (`401`) o correo o teléfono ya registrados (`409`). | 10 |
+| Estricto | correo (en minúsculas) + IP | Solo los rechazos: clave incorrecta (`401`), correo o teléfono ya registrados (`409`) o clave actual incorrecta al cambiarla (`400`). En el cambio de clave el correo es el del usuario autenticado y comparte el cupo con el login. | 10 |
 | Amplio | IP | Todo: correctos, incorrectos e inválidos. | 300 |
 
 - **Aula con una sola IP.** 40 personas que se registran, se equivocan una vez y entran hacen 120 intentos: lejos de 300. El de 300 llega a unos 7 intentos por persona.

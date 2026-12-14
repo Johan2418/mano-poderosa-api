@@ -7,6 +7,7 @@ Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Conten
 - **Autenticación:** `Authorization: Bearer <token>` (token de `/auth/login` o `/auth/registro`). El token es un token opaco de Sanctum (`12|Xy…`), no un JWT: no lleva datos que se puedan leer, la app solo debe guardarlo y enviarlo. Vence a los 7 días o al cerrar sesión (`POST /auth/logout`).
 - **Roles:** `admin` (tienda) y `cliente`. "Autenticado" = cualquiera de los dos.
 - **Dinero:** número con 2 decimales (`6.3`). **Fechas:** ISO 8601 UTC (`2026-12-10T21:38:43.280Z`).
+- **Fecha de la tienda:** los días (vencimiento de productos, aviso diario, estadísticas) se cuentan en la zona horaria `TIENDA_ZONA_HORARIA` (por defecto `America/Guayaquil`), aunque el servidor corre en UTC. Las fechas sin hora van como `"YYYY-MM-DD"`.
 - **Estados de reserva:** `Pendiente` → `En preparación` → `Lista para retirar` → `Entregada`; además `Cancelada` y `Vencida` (finales).
 - **Estados de pago:** `por_aprobar` → `aprobado` | `rechazado`.
 - **Privacidad:** un cliente que pide algo de otro cliente recibe **404**.
@@ -14,7 +15,7 @@ Base: `https://<servidor>/api/v1` (salvo `GET /salud`). Cuerpos en JSON (`Conten
 
 ### Diferencias con el backend Node
 
-Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Este backend agrega `codigoBarras` en los productos y `claveIdempotencia` al crear reservas, ambos opcionales: una app que no los envía sigue funcionando. También agrega dos endpoints: `POST /auth/logout` y `POST /productos/:id/salida`. Además cambia lo siguiente:
+Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. Este backend agrega `codigoBarras`, `fechaVencimiento` y `stockMinimo` en los productos y `claveIdempotencia` al crear reservas, todos opcionales: una app que no los envía sigue funcionando. También agrega cuatro endpoints: `POST /auth/logout`, `POST /auth/clave`, `POST /productos/:id/salida` y `GET /estadisticas`. Además cambia lo siguiente:
 
 | Caso | Este backend |
 |---|---|
@@ -61,9 +62,12 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 ```json
 { "id": 1, "nombre": "Agua mineral 1L", "codigoBarras": "2000000000015", "precio": 1.2, "stock": 10, "imagenUrl": "/api/v1/archivos/7",
   "latitud": -0.18, "longitud": -78.47, "precision": 12, "activo": true,
+  "fechaVencimiento": "2026-12-20", "stockMinimo": 5, "diasParaVencer": 7,
   "creadoEn": "2026-12-10T21:38:42.261Z", "actualizadoEn": "2026-12-10T21:38:42.261Z" }
 ```
 `codigoBarras` es un **texto** de 8 a 14 dígitos (conserva los ceros a la izquierda) o `null`. Es único entre los productos activos: uno dado de baja deja libre su código.
+
+`fechaVencimiento` es `"YYYY-MM-DD"` o `null`. `stockMinimo` es un entero de 0 a 100000 o `null` (`null` = la app usa su umbral por defecto de stock bajo). `diasParaVencer` se calcula con la fecha de la tienda: `0` vence hoy, negativo si ya venció, `null` sin fecha.
 
 `imagenUrl` es relativa al servidor (anteponer el dominio) o la URL externa que haya guardado el administrador.
 
@@ -110,12 +114,12 @@ Rutas, verbos, nombres JSON, estados HTTP y valores de `codigo` son los mismos. 
 
 ## Autenticación
 
-### Límite de intentos (login y registro)
+### Límite de intentos (login, registro y cambio de clave)
 
 Cada 15 minutos, con valores configurables:
 
-- **Por correo e IP:** 10 rechazos (clave incorrecta `401`, o `409` de registro). Un login correcto o un `400` no cuentan. El correo se compara en minúsculas y sin espacios.
-- **Por IP:** 300 peticiones de login y registro, correctas o no. Una red compartida (un aula) usa una sola IP.
+- **Por correo e IP:** 10 rechazos (clave incorrecta `401`, `409` de registro o clave actual incorrecta al cambiarla). Un acierto o un formulario inválido (`400`) no cuentan. El correo se compara en minúsculas y sin espacios; en el cambio de clave es el del usuario autenticado, y el cupo es el mismo que el del login.
+- **Por IP:** 300 peticiones de login, registro y cambio de clave, correctas o no. Una red compartida (un aula) usa una sola IP.
 
 Superar cualquiera responde `429 DEMASIADOS_INTENTOS`, incluso con la clave correcta.
 
@@ -146,6 +150,13 @@ Cuerpo opcional:
 Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiertas. Si llega `pushToken` y es del usuario, también borra ese registro de avisos; si no existe o es de otro usuario, no lo toca y no falla. Después, ese token responde 401.
 `204` (sin cuerpo) · Errores: 400 (`pushToken` que no es texto o supera 300 caracteres), 401.
 
+### `POST /auth/clave` — autenticado (con límite de intentos)
+```json
+{ "claveActual": "123456", "claveNueva": "otra-clave" }
+```
+`claveNueva` con las reglas del registro (6 a 200 caracteres) y distinta de la actual; las claves conservan sus espacios. Cierra **las demás sesiones** del usuario: el token de esta petición sigue sirviendo.
+`204` (sin cuerpo) · Errores: 400 `VALIDACION` (con `claveActual` incorrecta: `detalles: [{ "campo": "claveActual", "mensaje": "La clave actual no es correcta." }]`), 401, 429.
+
 ### `GET /auth/yo` — autenticado
 `200 { "usuario": { … } }` · Errores: 401.
 
@@ -157,6 +168,8 @@ Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiert
 Clientes: solo activos. Administrador: activos, o todos con `?incluirInactivos=true`.
 `200 { "productos": [Producto, …] }` (orden por nombre).
 
+Cuando la consulta es de un administrador, después de responder se revisa el aviso diario de productos por vencer (ver [Notificaciones push](#notificaciones-push)). Un fallo de ese aviso no afecta la respuesta.
+
 ### `GET /productos/:id` — autenticado
 `200 { "producto": Producto }` · 404 si no existe (o si está inactivo y quien consulta es cliente).
 
@@ -164,11 +177,14 @@ Clientes: solo activos. Administrador: activos, o todos con `?incluirInactivos=t
 ```json
 { "nombre": "Leche 1L", "precio": 1.05, "stock": 3, "codigoBarras": "2000000000022", "imagenUrl": null, "latitud": -0.18, "longitud": -78.47, "precision": 12 }
 ```
-`precio` > 0; `stock` entero ≥ 0 (por defecto 0); `codigoBarras` opcional, siempre como texto (un número JSON es 400). Registra movimiento de stock `alta`.
+```json
+{ "fechaVencimiento": "2026-12-20", "stockMinimo": 5 }
+```
+`precio` > 0; `stock` entero ≥ 0 (por defecto 0); `codigoBarras` opcional, siempre como texto (un número JSON es 400). `fechaVencimiento` opcional, `"YYYY-MM-DD"` de una fecha que exista entre 2000 y 2099 (se permite una pasada) o `null`; `stockMinimo` opcional, entero de 0 a 100000 o `null`. Registra movimiento de stock `alta`.
 `201 { "producto": Producto }` · Errores: 400, 403, 409 `CODIGO_BARRAS_EN_USO` ("Ya existe un producto con ese código de barras.").
 
 ### `PATCH /productos/:id` — admin
-Cualquier subconjunto de `nombre`, `precio`, `codigoBarras` (`null` o `""` lo borra), `imagenUrl`, `latitud`, `longitud`, `precision`, `activo`. **No acepta `stock`** (usar reposición o conteo) → 400.
+Cualquier subconjunto de `nombre`, `precio`, `codigoBarras` (`null` o `""` lo borra), `imagenUrl`, `latitud`, `longitud`, `precision`, `fechaVencimiento`, `stockMinimo` (`null` los borra), `activo`. **No acepta `stock`** (usar reposición o conteo) → 400.
 `200 { "producto": Producto }` · Errores: 400, 403, 404, 409 `CODIGO_BARRAS_EN_USO` (también al reactivar un producto cuyo código ya usa otro).
 
 ### `DELETE /productos/:id` — admin
@@ -208,7 +224,7 @@ Campo `archivo`: JPEG, PNG o WebP, ≤ 5 MB. Se guarda como archivo **público**
 
 ## Reservas
 
-Antes de listar u obtener reservas se vencen las que pasaron su plazo.
+Antes de listar u obtener reservas se vencen las que pasaron su plazo. Después de responder se envían los avisos de reservas por vencer pendientes.
 
 ### `GET /reservas` — autenticado
 Cliente: solo las suyas. Administrador: todas. Filtros: `?estado=Pendiente` (nombre exacto del estado, URL-encoded), `?clienteId=3` (solo admin; ignorado para clientes).
@@ -258,6 +274,22 @@ Solo desde `Lista para retirar` y con el código correcto.
 
 `comprobanteArchivoId` opcional (subido antes con `POST /archivos`). Todo en una transacción. La respuesta incluye `formaPago`, `montoPagado` y `entregadaEn`.
 `200 { "reserva": Reserva }` · Errores: 400 (`VALIDACION`, `MONTO_PAGADO_INVALIDO`), 403, 404, 409 `TRANSICION_INVALIDA`, 409 `CODIGO_INCORRECTO`.
+
+---
+
+## Estadísticas
+
+### `GET /estadisticas` — admin
+`?dias=7` (entero de 1 a 31, por defecto 7). Un elemento por día, del más viejo a hoy, en días de la tienda, aunque no haya movimiento.
+```json
+{ "dias": [ { "fecha": "2026-12-07", "pedidos": 0, "entregados": 0, "ventas": 0 }, …,
+            { "fecha": "2026-12-13", "pedidos": 3, "entregados": 2, "ventas": 12.4 } ],
+  "totales": { "pedidos": 9, "entregados": 5, "ventas": 31.85 } }
+```
+- `pedidos`: reservas creadas ese día (cualquier estado).
+- `entregados` y `ventas`: reservas entregadas ese día y la suma de sus totales (lo vendido, cualquiera sea la forma de pago).
+
+Errores: 400 `VALIDACION` (`dias` fuera de rango o no entero), 401, 403.
 
 ---
 
@@ -371,10 +403,16 @@ Para dejar de recibir avisos sin cerrar sesión. Al cerrar sesión basta enviar 
 | Comprobante subido | administradores | Nuevo comprobante | `{ tipo: "pago_nuevo", pagoId }` |
 | Pago aprobado | cliente | Tu pago fue aprobado | `{ tipo: "pago_aprobado", pagoId }` |
 | Pago rechazado | cliente | Tu pago fue rechazado (cuerpo con el motivo) | `{ tipo: "pago_rechazado", pagoId }` |
+| Productos por vencer (una vez por día como máximo) | administradores | Productos por vencer (cuerpo con la cantidad y el más próximo) | `{ tipo: "productos_por_vencer", cantidad }` |
+| Reserva activa a menos de `AVISO_RESERVA_HORAS_ANTES` horas de vencer (una vez por reserva) | cliente | Tu pedido está por vencer | `{ tipo: "reserva_por_vencer", reservaId }` |
+
+**Productos por vencer:** cuenta los productos activos con stock que vencen dentro de `DIAS_AVISO_VENCIMIENTO` días (por defecto 7) o ya vencieron. El programador lo intenta cada hora de 08:00 a 20:00 de la tienda y también se revisa cuando un administrador consulta `GET /productos` (en el plan gratuito de Render el servidor se duerme). Una marca en la base por día de la tienda asegura un solo envío aunque dos procesos lo intenten a la vez; si ese día no hay productos que avisar, no se marca.
+
+**Reserva por vencer:** va en la misma pasada que vence reservas (programador cada `INTERVALO_VENCIMIENTO_MINUTOS` y consultas de reservas). Cada reserva se marca antes de enviar, con una actualización condicionada a que siga activa y sin aviso: nunca se envía dos veces.
 
 ---
 
-## Resumen de endpoints (38)
+## Resumen de endpoints (40)
 
 Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/ManoDura.postman_collection.json).
 
@@ -384,6 +422,7 @@ Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/Mano
 | POST | `/auth/registro` | público |
 | POST | `/auth/login` | público |
 | POST | `/auth/logout` | autenticado |
+| POST | `/auth/clave` | autenticado |
 | GET | `/auth/yo` | autenticado |
 | GET | `/productos` | autenticado |
 | GET | `/productos/:id` | autenticado |
@@ -402,6 +441,7 @@ Colección de Postman: [`postman/ManoDura.postman_collection.json`](postman/Mano
 | POST | `/reservas/:id/avanzar` | admin |
 | POST | `/reservas/:id/cancelar` | dueño / admin |
 | POST | `/reservas/:id/entregar` | admin |
+| GET | `/estadisticas` | admin |
 | GET | `/cuenta` | cliente |
 | GET | `/clientes` | admin |
 | POST | `/clientes` | admin |

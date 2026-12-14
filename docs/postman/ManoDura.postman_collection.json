@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Mano Poderosa API v1",
-    "description": "Los 38 endpoints de la API en un recorrido completo, con comprobaciones en cada petición.\n\nAntes de empezar: completar baseUrl (sin /api/v1), adminCorreo y adminClave en un entorno (environment) de Postman, no en la colección. La cuenta de cliente se registra sola con datos ficticios y una clave al azar. Ejecutar las carpetas en orden: cada petición guarda los ids que usan las siguientes.\n\nPara las subidas, el directorio de trabajo de Postman debe ser docs/postman. No compartir ni subir la colección con credenciales o tokens.",
+    "description": "Los 40 endpoints de la API en un recorrido completo, con comprobaciones en cada petición.\n\nAntes de empezar: completar baseUrl (sin /api/v1), adminCorreo y adminClave en un entorno (environment) de Postman, no en la colección. La cuenta de cliente se registra sola con datos ficticios y una clave al azar. Ejecutar las carpetas en orden: cada petición guarda los ids que usan las siguientes.\n\nPara las subidas, el directorio de trabajo de Postman debe ser docs/postman. No compartir ni subir la colección con credenciales o tokens.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -94,6 +94,14 @@
       "key": "codigoErrado",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "fechaVencimiento",
+      "value": ""
+    },
+    {
+      "key": "claveNueva",
+      "value": ""
     }
   ],
   "item": [
@@ -317,6 +325,188 @@
           }
         },
         {
+          "name": "Cambiar clave con la clave actual incorrecta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('El error está en claveActual', () => pm.expect(pm.response.json().error.detalles).to.eql([{ campo: 'claveActual', mensaje: 'La clave actual no es correcta.' }]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/clave",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "clave"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"claveActual\": \"no-es-la-clave\",\n  \"claveNueva\": \"{{clienteClave}}-nueva\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cliente. Muestra el error de la clave actual incorrecta (cuenta como un intento fallido del límite)."
+          }
+        },
+        {
+          "name": "Cambiar clave del cliente",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('claveNueva', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.set('clienteClave', pm.variables.get('claveNueva'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/clave",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "clave"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenCliente}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"claveActual\": \"{{clienteClave}}\",\n  \"claveNueva\": \"{{claveNueva}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cliente. Cambia la clave y cierra las demás sesiones; el token de esta petición sigue sirviendo. La clave nueva se genera al azar."
+          }
+        },
+        {
+          "name": "Iniciar sesión con la clave nueva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Es la cuenta registrada', () => pm.expect(pm.response.json().usuario.correo).to.eql(pm.variables.get('clienteCorreo')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{clienteCorreo}}\",\n  \"clave\": \"{{clienteClave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Público. Comprueba la clave nueva."
+          }
+        },
+        {
           "name": "Usuario actual",
           "event": [
             {
@@ -379,7 +569,10 @@
                   "// EAN-13 del rango interno (29): no corresponde a ningún producto comercial.",
                   "const base = '29' + String(Math.floor(Math.random() * 1e10)).padStart(10, '0');",
                   "const suma = [...base].reduce((total, digito, i) => total + Number(digito) * (i % 2 ? 3 : 1), 0);",
-                  "pm.collectionVariables.set('codigoBarras', base + ((10 - (suma % 10)) % 10));"
+                  "pm.collectionVariables.set('codigoBarras', base + ((10 - (suma % 10)) % 10));",
+                  "// Vence en dos días (fecha local de quien ejecuta; el servidor cuenta con la de la tienda).",
+                  "const vence = new Date(Date.now() + 2 * 86400000);",
+                  "pm.collectionVariables.set('fechaVencimiento', [vence.getFullYear(), String(vence.getMonth() + 1).padStart(2, '0'), String(vence.getDate()).padStart(2, '0')].join('-'));"
                 ]
               }
             },
@@ -390,7 +583,13 @@
                 "exec": [
                   "pm.test('Responde 201', () => pm.response.to.have.status(201));",
                   "pm.collectionVariables.set('productoId', pm.response.json().producto.id);",
-                  "pm.test('Conserva el código de barras', () => pm.expect(pm.response.json().producto.codigoBarras).to.eql(pm.variables.get('codigoBarras')));"
+                  "pm.test('Conserva el código de barras', () => pm.expect(pm.response.json().producto.codigoBarras).to.eql(pm.variables.get('codigoBarras')));",
+                  "pm.test('Guarda la fecha de vencimiento y el stock mínimo', () => {",
+                  "  const producto = pm.response.json().producto;",
+                  "  pm.expect(producto.fechaVencimiento).to.eql(pm.variables.get('fechaVencimiento'));",
+                  "  pm.expect(producto.stockMinimo).to.eql(2);",
+                  "  pm.expect(producto.diasParaVencer).to.be.within(1, 3);",
+                  "});"
                 ]
               }
             }
@@ -430,14 +629,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Leche de prueba 1L\",\n  \"precio\": 1.05,\n  \"stock\": 3,\n  \"codigoBarras\": \"{{codigoBarras}}\",\n  \"imagenUrl\": null,\n  \"latitud\": -0.18,\n  \"longitud\": -78.47,\n  \"precision\": 12\n}",
+              "raw": "{\n  \"nombre\": \"Leche de prueba 1L\",\n  \"precio\": 1.05,\n  \"stock\": 3,\n  \"codigoBarras\": \"{{codigoBarras}}\",\n  \"imagenUrl\": null,\n  \"latitud\": -0.18,\n  \"longitud\": -78.47,\n  \"precision\": 12,\n  \"fechaVencimiento\": \"{{fechaVencimiento}}\",\n  \"stockMinimo\": 2\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Administrador. codigoBarras es opcional: texto de 8 a 14 dígitos. Guarda productoId."
+            "description": "Administrador. codigoBarras es opcional: texto de 8 a 14 dígitos. fechaVencimiento (AAAA-MM-DD) y stockMinimo son opcionales. Guarda productoId."
           }
         },
         {
@@ -497,6 +696,65 @@
               }
             },
             "description": "El código es único entre los productos activos."
+          }
+        },
+        {
+          "name": "Crear producto con una fecha de vencimiento inválida",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('El error está en fechaVencimiento', () => pm.expect(pm.response.json().error.detalles.map((d) => d.campo)).to.eql(['fechaVencimiento']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Producto con fecha imposible\",\n  \"precio\": 1,\n  \"fechaVencimiento\": \"2026-02-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Administrador. Una fecha que no existe es 400 en su campo; no crea nada."
           }
         },
         {
@@ -1816,6 +2074,124 @@
               ]
             },
             "description": "Cliente dueño o administrador. Devuelve el stock."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Estadísticas",
+      "item": [
+        {
+          "name": "Estadísticas de 7 días",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "const { dias, totales } = pm.response.json();",
+                  "pm.test('Un elemento por día, del más viejo a hoy', () => {",
+                  "  pm.expect(dias).to.have.lengthOf(7);",
+                  "  pm.expect(dias.map((d) => d.fecha)).to.eql([...dias.map((d) => d.fecha)].sort());",
+                  "});",
+                  "pm.test('Cuenta las reservas y la entrega del recorrido', () => {",
+                  "  pm.expect(dias[6].pedidos).to.be.at.least(2);",
+                  "  pm.expect(dias[6].entregados).to.be.at.least(1);",
+                  "  pm.expect(totales.ventas).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/estadisticas?dias=7",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "estadisticas"
+              ],
+              "query": [
+                {
+                  "key": "dias",
+                  "value": "7"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrador. ?dias de 1 a 31 (por defecto 7), en días de la tienda."
+          }
+        },
+        {
+          "name": "Estadísticas con días fuera de rango",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('El error está en dias', () => pm.expect(pm.response.json().error.detalles[0].campo).to.eql('dias'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/estadisticas?dias=40",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "estadisticas"
+              ],
+              "query": [
+                {
+                  "key": "dias",
+                  "value": "40"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrador. dias debe estar entre 1 y 31."
           }
         }
       ]
