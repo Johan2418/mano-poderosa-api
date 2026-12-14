@@ -4,309 +4,309 @@ Mano Poderosa API v1
 
 □ Salud
 └ Estado del servicio
-  GET http://127.0.0.1:8123/salud [200 OK, 287B, 623ms]
+  GET http://127.0.0.1:8123/salud [200 OK, 287B, 376ms]
   √  Responde 200
   √  La base responde
 
 □ Autenticación
 └ Registro de cliente
-  POST http://127.0.0.1:8123/api/v1/auth/registro [201 Created, 487B, 1097ms]
+  POST http://127.0.0.1:8123/api/v1/auth/registro [201 Created, 487B, 547ms]
   √  Responde 201
   √  El rol es cliente
 
 └ Iniciar sesión (administrador)
-  POST http://127.0.0.1:8123/api/v1/auth/login [200 OK, 438B, 679ms]
+  POST http://127.0.0.1:8123/api/v1/auth/login [200 OK, 438B, 590ms]
   √  Responde 200
   √  El rol es admin
 
 └ Iniciar sesión con clave incorrecta
-  POST http://127.0.0.1:8123/api/v1/auth/login [401 Unauthorized, 357B, 1003ms]
+  POST http://127.0.0.1:8123/api/v1/auth/login [401 Unauthorized, 357B, 474ms]
   √  Responde 401
   √  Código NO_AUTENTICADO
 
 └ Cambiar clave con la clave actual incorrecta
-  POST http://127.0.0.1:8123/api/v1/auth/clave [400 Bad Request, 445B, 824ms]
+  POST http://127.0.0.1:8123/api/v1/auth/clave [400 Bad Request, 445B, 653ms]
   √  Responde 400
   √  El error está en claveActual
 
 └ Cambiar clave del cliente
-  POST http://127.0.0.1:8123/api/v1/auth/clave [204 No Content, 246B, 1431ms]
+  POST http://127.0.0.1:8123/api/v1/auth/clave [204 No Content, 246B, 817ms]
   √  Responde 204
 
 └ Iniciar sesión con la clave nueva
-  POST http://127.0.0.1:8123/api/v1/auth/login [200 OK, 456B, 955ms]
+  POST http://127.0.0.1:8123/api/v1/auth/login [200 OK, 456B, 605ms]
   √  Responde 200
   √  Es la cuenta registrada
 
 └ Usuario actual
-  GET http://127.0.0.1:8123/api/v1/auth/yo [200 OK, 346B, 339ms]
+  GET http://127.0.0.1:8123/api/v1/auth/yo [200 OK, 346B, 236ms]
   √  Responde 200
   √  Es la cuenta registrada
 
 □ Productos
 └ Crear producto
-  POST http://127.0.0.1:8123/api/v1/productos [201 Created, 561B, 585ms]
+  POST http://127.0.0.1:8123/api/v1/productos [201 Created, 561B, 272ms]
   √  Responde 201
   √  Conserva el código de barras
   √  Guarda la fecha de vencimiento y el stock mínimo
 
 └ Crear producto con un código repetido
-  POST http://127.0.0.1:8123/api/v1/productos [409 Conflict, 335B, 584ms]
+  POST http://127.0.0.1:8123/api/v1/productos [409 Conflict, 335B, 375ms]
   √  Responde 409
   √  Código CODIGO_BARRAS_EN_USO
 
 └ Crear producto con una fecha de vencimiento inválida
-  POST http://127.0.0.1:8123/api/v1/productos [400 Bad Request, 422B, 520ms]
+  POST http://127.0.0.1:8123/api/v1/productos [400 Bad Request, 422B, 271ms]
   √  Responde 400
   √  El error está en fechaVencimiento
 
 └ Crear producto sin permiso
-  POST http://127.0.0.1:8123/api/v1/productos [403 Forbidden, 313B, 712ms]
+  POST http://127.0.0.1:8123/api/v1/productos [403 Forbidden, 313B, 254ms]
   √  Responde 403
   √  Código PROHIBIDO
 
 └ Listar productos
-  GET http://127.0.0.1:8123/api/v1/productos [200 OK, 7.31kB, 709ms]
+  GET http://127.0.0.1:8123/api/v1/productos [200 OK, 7.31kB, 280ms]
   √  Responde 200
   √  Incluye el producto creado
 
 └ Ver producto
-  GET http://127.0.0.1:8123/api/v1/productos/23 [200 OK, 556B, 742ms]
+  GET http://127.0.0.1:8123/api/v1/productos/21 [200 OK, 556B, 300ms]
   √  Responde 200
 
 └ Subir imagen
-  POST http://127.0.0.1:8123/api/v1/productos/23/imagen (node:28844) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
+  POST http://127.0.0.1:8123/api/v1/productos/21/imagen (node:35376) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-[200 OK, 577B, 549ms]
+[200 OK, 577B, 366ms]
   √  Responde 200
   √  Guarda la dirección de la imagen
 
 └ Reponer stock
-  POST http://127.0.0.1:8123/api/v1/productos/23/reposicion [200 OK, 577B, 592ms]
+  POST http://127.0.0.1:8123/api/v1/productos/21/reposicion [200 OK, 577B, 251ms]
   √  Responde 200
   √  Suma al stock
 
 └ Registrar salida de stock
-  POST http://127.0.0.1:8123/api/v1/productos/23/salida [200 OK, 577B, 657ms]
+  POST http://127.0.0.1:8123/api/v1/productos/21/salida [200 OK, 577B, 359ms]
   √  Responde 200
   √  Resta del stock
 
 └ Registrar salida sin stock suficiente
-  POST http://127.0.0.1:8123/api/v1/productos/23/salida [409 Conflict, 391B, 696ms]
+  POST http://127.0.0.1:8123/api/v1/productos/21/salida [409 Conflict, 391B, 267ms]
   √  Responde 409
   √  Código STOCK_INSUFICIENTE
 
 └ Conteo de stock
-  POST http://127.0.0.1:8123/api/v1/productos/23/conteo [200 OK, 577B, 557ms]
+  POST http://127.0.0.1:8123/api/v1/productos/21/conteo [200 OK, 577B, 295ms]
   √  Responde 200
   √  Reemplaza el stock
 
 └ Movimientos de stock
-  GET http://127.0.0.1:8123/api/v1/productos/23/movimientos-stock [200 OK, 844B, 577ms]
+  GET http://127.0.0.1:8123/api/v1/productos/21/movimientos-stock [200 OK, 844B, 237ms]
   √  Responde 200
   √  Registra alta, reposición, salida y conteo
 
 └ Desactivar producto
-  DELETE http://127.0.0.1:8123/api/v1/productos/23 [200 OK, 578B, 426ms]
+  DELETE http://127.0.0.1:8123/api/v1/productos/21 [200 OK, 578B, 236ms]
   √  Responde 200
   √  Queda inactivo
 
 └ Editar y reactivar producto
-  PATCH http://127.0.0.1:8123/api/v1/productos/23 [200 OK, 577B, 502ms]
+  PATCH http://127.0.0.1:8123/api/v1/productos/21 [200 OK, 577B, 451ms]
   √  Responde 200
   √  Cambia el precio y vuelve a estar activo
 
 □ Reservas
 └ Crear reserva
-  POST http://127.0.0.1:8123/api/v1/reservas [201 Created, 721B, 424ms]
+  POST http://127.0.0.1:8123/api/v1/reservas [201 Created, 721B, 401ms]
   √  Responde 201
   √  Queda Pendiente con su total
 
 └ Repetir la reserva con la misma clave
-  POST http://127.0.0.1:8123/api/v1/reservas [200 OK, 716B, 545ms]
+  POST http://127.0.0.1:8123/api/v1/reservas [200 OK, 716B, 371ms]
   √  Responde 200
   √  Es la misma reserva
 
 └ Crear reserva sin stock suficiente
-  POST http://127.0.0.1:8123/api/v1/reservas [409 Conflict, 392B, 412ms]
+  POST http://127.0.0.1:8123/api/v1/reservas [409 Conflict, 392B, 283ms]
   √  Responde 409
   √  Código STOCK_INSUFICIENTE
   √  La reserva repetida descontó una sola vez
 
 └ Listar reservas
-  GET http://127.0.0.1:8123/api/v1/reservas [200 OK, 719B, 429ms]
+  GET http://127.0.0.1:8123/api/v1/reservas [200 OK, 719B, 249ms]
   √  Responde 200
   √  Hay una sola reserva
 
 └ Ver reserva
-  GET http://127.0.0.1:8123/api/v1/reservas/14 [200 OK, 700B, 316ms]
+  GET http://127.0.0.1:8123/api/v1/reservas/11 [200 OK, 700B, 264ms]
   √  Responde 200
   √  El administrador no recibe el código de retiro
 
 └ Editar reserva
-  PUT http://127.0.0.1:8123/api/v1/reservas/14 [200 OK, 716B, 487ms]
+  PUT http://127.0.0.1:8123/api/v1/reservas/11 [200 OK, 716B, 310ms]
   √  Responde 200
   √  Actualiza el total
 
 └ Avanzar a En preparación
-  POST http://127.0.0.1:8123/api/v1/reservas/14/avanzar [200 OK, 710B, 618ms]
+  POST http://127.0.0.1:8123/api/v1/reservas/11/avanzar [200 OK, 710B, 259ms]
   √  Responde 200
 
 └ Avanzar a Lista para retirar
-  POST http://127.0.0.1:8123/api/v1/reservas/14/avanzar [200 OK, 709B, 523ms]
+  POST http://127.0.0.1:8123/api/v1/reservas/11/avanzar [200 OK, 709B, 247ms]
   √  Responde 200
   √  Está lista
 
 └ Entregar con un código incorrecto
-  POST http://127.0.0.1:8123/api/v1/reservas/14/entregar [409 Conflict, 320B, 430ms]
+  POST http://127.0.0.1:8123/api/v1/reservas/11/entregar [409 Conflict, 320B, 266ms]
   √  Responde 409
   √  Código CODIGO_INCORRECTO
 
 └ Entregar reserva
-  POST http://127.0.0.1:8123/api/v1/reservas/14/entregar [200 OK, 726B, 333ms]
+  POST http://127.0.0.1:8123/api/v1/reservas/11/entregar [200 OK, 726B, 315ms]
   √  Responde 200
   √  Queda Entregada
 
 └ Crear otra reserva para cancelar
-  POST http://127.0.0.1:8123/api/v1/reservas [201 Created, 716B, 340ms]
+  POST http://127.0.0.1:8123/api/v1/reservas [201 Created, 716B, 388ms]
   √  Responde 201
 
 └ Cancelar reserva
-  POST http://127.0.0.1:8123/api/v1/reservas/16/cancelar [200 OK, 711B, 439ms]
+  POST http://127.0.0.1:8123/api/v1/reservas/13/cancelar [200 OK, 711B, 280ms]
   √  Responde 200
   √  Queda Cancelada
 
 □ Estadísticas
 └ Estadísticas de 7 días
-  GET http://127.0.0.1:8123/api/v1/estadisticas?dias=7 [200 OK, 721B, 383ms]
+  GET http://127.0.0.1:8123/api/v1/estadisticas?dias=7 [200 OK, 720B, 374ms]
   √  Responde 200
   √  Un elemento por día, del más viejo a hoy
   √  Cuenta las reservas y la entrega del recorrido
 
 └ Estadísticas con días fuera de rango
-  GET http://127.0.0.1:8123/api/v1/estadisticas?dias=40 [400 Bad Request, 407B, 459ms]
+  GET http://127.0.0.1:8123/api/v1/estadisticas?dias=40 [400 Bad Request, 407B, 419ms]
   √  Responde 400
   √  El error está en dias
 
 □ Cuenta
 └ Mi cuenta
-  GET http://127.0.0.1:8123/api/v1/cuenta [200 OK, 913B, 537ms]
+  GET http://127.0.0.1:8123/api/v1/cuenta [200 OK, 913B, 295ms]
   √  Responde 200
   √  Debe lo que no pagó al retirar
 
 □ Clientes
 └ Crear cliente de mostrador
-  POST http://127.0.0.1:8123/api/v1/clientes [201 Created, 442B, 488ms]
+  POST http://127.0.0.1:8123/api/v1/clientes [201 Created, 442B, 323ms]
   √  Responde 201
 
 └ Registrar cargo
-  POST http://127.0.0.1:8123/api/v1/clientes/8/cargos [201 Created, 416B, 583ms]
+  POST http://127.0.0.1:8123/api/v1/clientes/6/cargos [201 Created, 416B, 461ms]
   √  Responde 201
 
 └ Registrar ajuste
-  POST http://127.0.0.1:8123/api/v1/clientes/8/ajustes [201 Created, 426B, 452ms]
+  POST http://127.0.0.1:8123/api/v1/clientes/6/ajustes [201 Created, 426B, 263ms]
   √  Responde 201
 
 └ Cambiar límite de crédito
-  PATCH http://127.0.0.1:8123/api/v1/clientes/8/limite-credito [200 OK, 439B, 354ms]
+  PATCH http://127.0.0.1:8123/api/v1/clientes/6/limite-credito [200 OK, 439B, 298ms]
   √  Responde 200
   √  Guarda el límite
 
 └ Ver cliente
-  GET http://127.0.0.1:8123/api/v1/clientes/8 [200 OK, 817B, 336ms]
+  GET http://127.0.0.1:8123/api/v1/clientes/6 [200 OK, 817B, 416ms]
   √  Responde 200
   √  La deuda es la suma de sus movimientos
 
 └ Listar clientes
-  GET http://127.0.0.1:8123/api/v1/clientes [200 OK, 2kB, 415ms]
+  GET http://127.0.0.1:8123/api/v1/clientes [200 OK, 1.56kB, 266ms]
   √  Responde 200
   √  Incluye el cliente creado
 
 □ Pagos
 └ Subir comprobante
-  POST http://127.0.0.1:8123/api/v1/pagos [201 Created, 536B, 427ms]
+  POST http://127.0.0.1:8123/api/v1/pagos [201 Created, 536B, 307ms]
   √  Responde 201
   √  Queda por aprobar
 
 └ Aprobar pago
-  POST http://127.0.0.1:8123/api/v1/pagos/6/aprobar [200 OK, 547B, 417ms]
+  POST http://127.0.0.1:8123/api/v1/pagos/4/aprobar [200 OK, 547B, 262ms]
   √  Responde 200
   √  Queda aprobado
 
 └ Subir otro comprobante
-  POST http://127.0.0.1:8123/api/v1/pagos [201 Created, 525B, 623ms]
+  POST http://127.0.0.1:8123/api/v1/pagos [201 Created, 525B, 275ms]
   √  Responde 201
 
 └ Rechazar pago
-  POST http://127.0.0.1:8123/api/v1/pagos/7/rechazar [200 OK, 559B, 610ms]
+  POST http://127.0.0.1:8123/api/v1/pagos/5/rechazar [200 OK, 559B, 394ms]
   √  Responde 200
   √  Queda rechazado
 
 └ Ver pago
-  GET http://127.0.0.1:8123/api/v1/pagos/7 [200 OK, 559B, 381ms]
+  GET http://127.0.0.1:8123/api/v1/pagos/5 [200 OK, 559B, 258ms]
   √  Responde 200
   √  El cliente ve el motivo
 
 └ Listar pagos
-  GET http://127.0.0.1:8123/api/v1/pagos [200 OK, 880B, 556ms]
+  GET http://127.0.0.1:8123/api/v1/pagos [200 OK, 880B, 306ms]
   √  Responde 200
   √  Hay dos comprobantes
 
 □ Archivos
 └ Subir archivo
-  POST http://127.0.0.1:8123/api/v1/archivos [201 Created, 410B, 426ms]
+  POST http://127.0.0.1:8123/api/v1/archivos [201 Created, 410B, 258ms]
   √  Responde 201
 
 └ Descargar archivo
-  GET http://127.0.0.1:8123/api/v1/archivos/27 [200 OK, 2.36kB, 370ms]
+  GET http://127.0.0.1:8123/api/v1/archivos/23 [200 OK, 2.36kB, 308ms]
   √  Responde 200
   √  Es la imagen subida
 
 └ Descargar archivo privado sin sesión
-  GET http://127.0.0.1:8123/api/v1/archivos/27 [404 Not Found, 298B, 249ms]
+  GET http://127.0.0.1:8123/api/v1/archivos/23 [404 Not Found, 298B, 229ms]
   √  Responde 404
   √  Código NO_ENCONTRADO
 
 □ Notificaciones push
 └ Registrar token push
-  POST http://127.0.0.1:8123/api/v1/push-tokens [201 Created, 351B, 369ms]
+  POST http://127.0.0.1:8123/api/v1/push-tokens [201 Created, 351B, 351ms]
   √  Responde 201
 
 └ Quitar token push
-  DELETE http://127.0.0.1:8123/api/v1/push-tokens [204 No Content, 197B, 472ms]
+  DELETE http://127.0.0.1:8123/api/v1/push-tokens [204 No Content, 197B, 279ms]
   √  Responde 204
 
 □ Limpieza
 └ Retirar el producto de prueba
-  DELETE http://127.0.0.1:8123/api/v1/productos/23 [200 OK, 578B, 512ms]
+  DELETE http://127.0.0.1:8123/api/v1/productos/21 [200 OK, 578B, 251ms]
   √  Responde 200
 
 □ Cerrar sesión
 └ Cerrar sesión del cliente
-  POST http://127.0.0.1:8123/api/v1/auth/logout [204 No Content, 197B, 552ms]
+  POST http://127.0.0.1:8123/api/v1/auth/logout [204 No Content, 197B, 244ms]
   √  Responde 204
 
 └ Usar el token después de cerrar sesión
-  GET http://127.0.0.1:8123/api/v1/auth/yo [401 Unauthorized, 322B, 445ms]
+  GET http://127.0.0.1:8123/api/v1/auth/yo [401 Unauthorized, 322B, 226ms]
   √  Responde 401
   √  Código NO_AUTENTICADO
 
-┌─────────────────────────┬─────────────────────┬─────────────────────┐
-│                         │            executed │              failed │
-├─────────────────────────┼─────────────────────┼─────────────────────┤
-│              iterations │                   1 │                   0 │
-├─────────────────────────┼─────────────────────┼─────────────────────┤
-│                requests │                  57 │                   0 │
-├─────────────────────────┼─────────────────────┼─────────────────────┤
-│            test-scripts │                  57 │                   0 │
-├─────────────────────────┼─────────────────────┼─────────────────────┤
-│      prerequest-scripts │                   5 │                   0 │
-├─────────────────────────┼─────────────────────┼─────────────────────┤
-│              assertions │                 104 │                   0 │
-├─────────────────────────┴─────────────────────┴─────────────────────┤
-│ total run duration: 36s                                             │
-├─────────────────────────────────────────────────────────────────────┤
-│ total data received: 26.9kB (approx)                                │
-├─────────────────────────────────────────────────────────────────────┤
-│ average response time: 545ms [min: 249ms, max: 1431ms, s.d.: 204ms] │
-└─────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────┬─────────────────────┬────────────────────┐
+│                         │            executed │             failed │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│              iterations │                   1 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│                requests │                  57 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│            test-scripts │                  57 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│      prerequest-scripts │                   5 │                  0 │
+├─────────────────────────┼─────────────────────┼────────────────────┤
+│              assertions │                 104 │                  0 │
+├─────────────────────────┴─────────────────────┴────────────────────┤
+│ total run duration: 23.9s                                          │
+├────────────────────────────────────────────────────────────────────┤
+│ total data received: 26.46kB (approx)                              │
+├────────────────────────────────────────────────────────────────────┤
+│ average response time: 336ms [min: 226ms, max: 817ms, s.d.: 116ms] │
+└────────────────────────────────────────────────────────────────────┘

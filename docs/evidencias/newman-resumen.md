@@ -2,12 +2,12 @@
 
 | Dato | Resultado |
 |---|---|
-| Fecha | 13 de diciembre de 2026 |
+| Fecha | 14 de diciembre de 2026 |
 | Colección | [`ManoDura.postman_collection.json`](../postman/ManoDura.postman_collection.json) |
 | Servidor | Local (PHP 8.4), base PostgreSQL recién creada con `migrate --seed` y `DemoSeeder` |
 | Peticiones | 57, que cubren los 40 endpoints |
 | Comprobaciones | 104 correctas, 0 fallidas |
-| Tiempo medio de respuesta | 545 ms (servidor de desarrollo de PHP en Windows; no representa el rendimiento publicado) |
+| Tiempo medio de respuesta | 336 ms (servidor de desarrollo de PHP en Windows; no representa el rendimiento publicado) |
 
 Salida completa: [`newman-salida.txt`](newman-salida.txt). Es la salida tal como la imprimió Newman (reporte `cli`). No contiene tokens ni claves.
 
@@ -16,7 +16,7 @@ Salida completa: [`newman-salida.txt`](newman-salida.txt). Es la salida tal como
 | Carpeta | Comprobaciones principales |
 |---|---|
 | Salud | El servicio y la base responden. |
-| Autenticación | Registro, inicio de sesión, rol de cada cuenta y 401 con clave incorrecta. Cambio de clave: 400 en `claveActual` si es incorrecta, 204 y luego inicio de sesión con la clave nueva. |
+| Autenticación | Registro, inicio de sesión, rol de cada cuenta y 401 con clave incorrecta. Cambio de clave: 400 en `claveActual` si es incorrecta, 204 (con el `pushToken` del dispositivo) y luego inicio de sesión con la clave nueva. |
 | Productos | Alta con código de barras, fecha de vencimiento (con `diasParaVencer`) y stock mínimo; 400 con una fecha que no existe; 409 si el código se repite, 403 para un cliente, stock por reposición, salida (409 si no alcanza) y conteo con su historial, baja y reactivación. |
 | Reservas | Repetir el envío con la misma `claveIdempotencia` devuelve 200, la misma reserva y un solo descuento de stock; 409 sin stock; avance por estados; el administrador no ve el código de retiro; 409 con código incorrecto; entrega con pago parcial; cancelación. |
 | Estadísticas | Siete días del más viejo a hoy, con las reservas y la entrega del recorrido; 400 con `dias` fuera de rango. |
