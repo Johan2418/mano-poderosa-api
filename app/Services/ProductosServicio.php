@@ -7,11 +7,16 @@ use App\Models\MovimientoStock;
 use App\Models\Producto;
 use App\Models\Usuario;
 use App\Support\ErrorBaseDatos;
+use App\Support\Fecha;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+use function Illuminate\Support\defer;
 
 /**
  * Catálogo e inventario.
@@ -23,14 +28,22 @@ class ProductosServicio
 {
     private const INDICE_CODIGO_BARRAS = 'idx_productos_codigo_barras_activo';
 
+    public const AVISO_POR_VENCER = 'productos_por_vencer';
+
     public function __construct(
         private readonly StockServicio $stock,
         private readonly ArchivosServicio $archivos,
+        private readonly AvisosServicio $avisos,
     ) {}
 
     /** @return Collection<int, Producto> */
     public function listar(Usuario $usuario, bool $incluirInactivos = false): Collection
     {
+        if ($usuario->rol === 'admin') {
+            // Render gratis se duerme y el programador no corre: el aviso del día sale cuando el
+            // administrador abre el inventario, después de enviar la respuesta.
+            defer(fn () => $this->avisarPorVencerSinFallar());
+        }
         $todos = $usuario->rol === 'admin' && $incluirInactivos;
 
         return Producto::query()
@@ -132,6 +145,86 @@ class ProductosServicio
         }
 
         return MovimientoStock::where('producto_id', $id)->orderByDesc('creado_en')->orderByDesc('id')->get();
+    }
+
+    // ---------- Aviso de productos por vencer ----------
+
+    /**
+     * Productos que el administrador debería revisar: activos, con stock y que vencen dentro de
+     * DIAS_AVISO_VENCIMIENTO días (o ya vencieron), el más próximo primero.
+     *
+     * @return Collection<int, Producto>
+     */
+    public function porVencer(): Collection
+    {
+        $limite = Fecha::enTienda()->addDays(config('manodura.dias_aviso_vencimiento'))->toDateString();
+
+        return Producto::where('activo', true)
+            ->where('stock', '>', 0)
+            ->whereNotNull('fecha_vencimiento')
+            ->where('fecha_vencimiento', '<=', $limite)
+            ->orderBy('fecha_vencimiento')->orderBy('nombre')->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Avisa a los administradores, como máximo una vez por día de la tienda. Devuelve si avisó.
+     *
+     * El día se marca antes de enviar con una sola sentencia atómica: si dos procesos llegan a la
+     * vez, solo uno la gana. Sin productos que avisar no se marca, así uno que venza más tarde ese
+     * mismo día todavía se avisa.
+     */
+    public function avisarPorVencer(): bool
+    {
+        $productos = $this->porVencer();
+        if ($productos->isEmpty() || ! $this->marcarDia(self::AVISO_POR_VENCER)) {
+            return false;
+        }
+
+        $proximo = $productos->first();
+        $cantidad = $productos->count();
+        $this->avisos->avisarAdmins(
+            'Productos por vencer',
+            "{$cantidad} producto(s) por vencer o vencidos. El más próximo: {$proximo->nombre}, ".self::textoDias(Fecha::diasDesdeHoy($proximo->fecha_vencimiento)).'.',
+            ['tipo' => self::AVISO_POR_VENCER, 'cantidad' => $cantidad],
+        );
+
+        return true;
+    }
+
+    /** Como vencerSinFallar de las reservas: un fallo se registra y nunca llega a la respuesta. */
+    public function avisarPorVencerSinFallar(): void
+    {
+        try {
+            $this->avisarPorVencer();
+        } catch (Throwable $e) {
+            Log::error('[vencimiento] Falló el aviso de productos por vencer: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
+        }
+    }
+
+    public static function textoDias(int $dias): string
+    {
+        return match (true) {
+            $dias < -1 => 'venció hace '.(-$dias).' días',
+            $dias === -1 => 'venció ayer',
+            $dias === 0 => 'vence hoy',
+            $dias === 1 => 'vence mañana',
+            default => "vence en {$dias} días",
+        };
+    }
+
+    /** Reclama el día de hoy para el aviso; false si otro proceso ya lo envió hoy. */
+    private function marcarDia(string $tipo): bool
+    {
+        $fila = DB::selectOne(
+            'INSERT INTO avisos_diarios (tipo, dia, enviado_en) VALUES (?, ?, ?)
+             ON CONFLICT (tipo) DO UPDATE SET dia = EXCLUDED.dia, enviado_en = EXCLUDED.enviado_en
+             WHERE avisos_diarios.dia < EXCLUDED.dia
+             RETURNING tipo',
+            [$tipo, Fecha::hoyEnTienda(), now()],
+        );
+
+        return $fila !== null;
     }
 
     /**
