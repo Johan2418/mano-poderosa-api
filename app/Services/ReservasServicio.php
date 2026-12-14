@@ -8,6 +8,7 @@ use App\Models\ReservaItem;
 use App\Models\Usuario;
 use App\Support\Dinero;
 use App\Support\ErrorBaseDatos;
+use App\Support\Fecha;
 use App\Support\ReglasReserva;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use PDOException;
 use Throwable;
+
+use function Illuminate\Support\defer;
 
 /**
  * Ciclo de vida de las reservas para retirar en el local.
@@ -359,7 +362,12 @@ class ReservasServicio
         return Reserva::whereIn('estado', ReglasReserva::ACTIVOS)->where('vence_en', '<=', now());
     }
 
-    /** Antes de consultar: un fallo al vencer no debe impedir ver las reservas. */
+    /**
+     * Antes de consultar: un fallo al vencer no debe impedir ver las reservas.
+     *
+     * Los avisos de "por vencer" salen después de enviar la respuesta (el envío a Expo es una
+     * llamada HTTP). Con nombre: aunque se pida varias veces en la misma petición, corre una vez.
+     */
     private function vencerSinFallar(): void
     {
         try {
@@ -367,6 +375,70 @@ class ReservasServicio
         } catch (Throwable $e) {
             Log::error('[vencimiento] Falló el vencimiento previo a la consulta: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
         }
+        defer(fn () => $this->avisarPorVencerSinFallar(), 'avisar-reservas-por-vencer');
+    }
+
+    // ---------- Aviso antes del vencimiento ----------
+
+    /**
+     * Avisa a los clientes cuyas reservas activas vencen en menos de AVISO_RESERVA_HORAS_ANTES horas.
+     * Devuelve cuántas avisó.
+     *
+     * Un solo aviso por reserva: antes de enviar se marca con un UPDATE condicionado a que siga sin
+     * marcar y activa. Si dos procesos llegan a la vez, PostgreSQL vuelve a evaluar la condición en
+     * el segundo y no cambia ninguna fila, así que ese no envía nada.
+     */
+    public function avisarPorVencer(): int
+    {
+        $horas = (int) config('manodura.aviso_reserva_horas_antes');
+        if ($horas <= 0) {
+            return 0;
+        }
+        $ahora = now();
+        $candidatas = $this->porAvisar($ahora, $horas)->orderBy('vence_en')->orderBy('id')->get(['id', 'cliente_id', 'vence_en']);
+
+        $avisadas = 0;
+        foreach ($candidatas as $reserva) {
+            // toBase(): la marca no cuenta como edición (no cambia actualizada_en).
+            if ($this->porAvisar($ahora, $horas)->whereKey($reserva->id)->toBase()->update(['aviso_vencimiento_en' => $ahora]) === 0) {
+                continue;
+            }
+            $this->avisos->avisarCliente(
+                $reserva->cliente_id,
+                'Tu pedido está por vencer',
+                "Tu reserva #{$reserva->id} vence {$this->cuando($reserva->vence_en)}. Retírala antes de esa hora o se liberarán los productos.",
+                ['tipo' => 'reserva_por_vencer', 'reservaId' => $reserva->id],
+            );
+            $avisadas++;
+        }
+
+        return $avisadas;
+    }
+
+    private function avisarPorVencerSinFallar(): void
+    {
+        try {
+            $this->avisarPorVencer();
+        } catch (Throwable $e) {
+            Log::error('[vencimiento] Falló el aviso de reservas por vencer: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
+        }
+    }
+
+    private function porAvisar(CarbonInterface $ahora, int $horas)
+    {
+        return Reserva::whereIn('estado', ReglasReserva::ACTIVOS)
+            ->whereNull('aviso_vencimiento_en')
+            ->where('vence_en', '>', $ahora)
+            ->where('vence_en', '<', $ahora->copy()->addHours($horas));
+    }
+
+    /** "hoy a las 18:30" o "el 14/12 a las 00:30", en la hora de la tienda. */
+    private function cuando(CarbonInterface $vence): string
+    {
+        $local = Fecha::enTienda($vence);
+        $dia = $local->toDateString() === Fecha::hoyEnTienda() ? 'hoy' : 'el '.$local->format('d/m');
+
+        return "{$dia} a las {$local->format('H:i')}";
     }
 
     // ---------- Código de retiro ----------

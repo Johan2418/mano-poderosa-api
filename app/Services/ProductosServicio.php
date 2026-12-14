@@ -42,7 +42,7 @@ class ProductosServicio
         if ($usuario->rol === 'admin') {
             // Render gratis se duerme y el programador no corre: el aviso del día sale cuando el
             // administrador abre el inventario, después de enviar la respuesta.
-            defer(fn () => $this->avisarPorVencerSinFallar());
+            defer(fn () => $this->avisarPorVencerSinFallar(), 'avisar-productos-por-vencer');
         }
         $todos = $usuario->rol === 'admin' && $incluirInactivos;
 

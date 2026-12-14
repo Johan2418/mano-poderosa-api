@@ -23,7 +23,7 @@ class Reserva extends Model
     protected $fillable = [
         'cliente_id', 'estado', 'codigo', 'nota', 'hora_retiro', 'vence_en', 'forma_pago', 'monto_pagado',
         'comprobante_archivo_id', 'entregada_por', 'entregada_en', 'cancelada_por',
-        'clave_idempotencia',
+        'clave_idempotencia', 'aviso_vencimiento_en',
     ];
 
     protected function casts(): array
@@ -32,6 +32,7 @@ class Reserva extends Model
             'hora_retiro' => 'datetime',
             'vence_en' => 'datetime',
             'entregada_en' => 'datetime',
+            'aviso_vencimiento_en' => 'datetime',
             'monto_pagado' => 'float',
         ];
     }
