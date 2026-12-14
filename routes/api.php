@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClienteController;
 use App\Http\Controllers\Api\CuentaController;
+use App\Http\Controllers\Api\EstadisticaController;
 use App\Http\Controllers\Api\PagoController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\PushTokenController;
@@ -35,6 +36,8 @@ Route::prefix('clientes')->middleware(['auth:sanctum', 'rol:admin'])->controller
     Route::post('{id}/cargos', 'cargo');
     Route::post('{id}/ajustes', 'ajuste');
 });
+
+Route::get('estadisticas', [EstadisticaController::class, 'index'])->middleware(['auth:sanctum', 'rol:admin']);
 
 Route::prefix('productos')->middleware('auth:sanctum')->controller(ProductoController::class)->group(function () {
     Route::get('/', 'index');
