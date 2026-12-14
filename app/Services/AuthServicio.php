@@ -9,6 +9,8 @@ use App\Models\Usuario;
 use App\Support\Telefono;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
+use SensitiveParameter;
 
 /**
  * Inicio y cierre de sesión, y registro de clientes.
@@ -76,6 +78,35 @@ class AuthServicio
             }
             $usuario->currentAccessToken()->delete();
         });
+    }
+
+    /**
+     * Cambia la clave si la actual es correcta y cierra las demás sesiones del usuario.
+     *
+     * La clave actual incorrecta es un 400 en su campo (el usuario ya inició sesión: no es un 401).
+     * El limitador 'clave' cuenta ese rechazo como un intento fallido.
+     */
+    public function cambiarClave(Usuario $usuario, #[SensitiveParameter] string $actual, #[SensitiveParameter] string $nueva): void
+    {
+        if (! Hash::check($actual, $usuario->clave_hash)) {
+            throw self::claveActualIncorrecta();
+        }
+        $hash = Hash::make($nueva);
+
+        DB::transaction(function () use ($usuario, $hash) {
+            $usuario->update(['clave_hash' => $hash]);
+            $actual = $usuario->currentAccessToken();
+            $usuario->tokens()
+                ->when($actual instanceof PersonalAccessToken, fn ($q) => $q->whereKeyNot($actual->getKey()))
+                ->delete();
+        });
+    }
+
+    public static function claveActualIncorrecta(): ErrorApp
+    {
+        return ErrorApp::validacion('Los datos enviados no son válidos.', [
+            ['campo' => 'claveActual', 'mensaje' => 'La clave actual no es correcta.'],
+        ]);
     }
 
     private function emitirToken(Usuario $usuario): string

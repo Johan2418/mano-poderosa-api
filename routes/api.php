@@ -17,6 +17,8 @@ Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
     Route::get('yo', [AuthController::class, 'yo'])->middleware('auth:sanctum');
+    // auth:sanctum corre antes que el limitador: el correo del límite es el del usuario autenticado.
+    Route::post('clave', [AuthController::class, 'cambiarClave'])->middleware(['auth:sanctum', 'throttle:auth'])->name('auth.clave');
 });
 
 Route::post('archivos', [ArchivoController::class, 'store'])->middleware('auth:sanctum');

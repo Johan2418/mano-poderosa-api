@@ -44,7 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // y el cliente no puede falsearla con su propia cabecera.
         $middleware->trustProxies(at: ['REMOTE_ADDR']);
         // La clave conserva sus espacios; la hora y el código de retiro se validan tal como llegan.
-        $middleware->trimStrings(except: ['clave', 'horaRetiro', 'codigo']);
+        $middleware->trimStrings(except: ['clave', 'claveActual', 'claveNueva', 'horaRetiro', 'codigo']);
         // Es una API: nunca se redirige a una pantalla de login.
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias(['rol' => ExigirRol::class]);

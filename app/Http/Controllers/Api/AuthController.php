@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CambiarClaveRequest;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\LogoutRequest;
 use App\Http\Requests\RegistroRequest;
@@ -37,6 +38,13 @@ class AuthController extends Controller
     public function logout(LogoutRequest $peticion): Response
     {
         $this->servicio->cerrarSesion($peticion->user(), $peticion->validated('pushToken'));
+
+        return response()->noContent();
+    }
+
+    public function cambiarClave(CambiarClaveRequest $peticion): Response
+    {
+        $this->servicio->cambiarClave($peticion->user(), $peticion->validated('claveActual'), $peticion->validated('claveNueva'));
 
         return response()->noContent();
     }
