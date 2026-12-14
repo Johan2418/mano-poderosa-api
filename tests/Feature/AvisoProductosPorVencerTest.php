@@ -146,14 +146,39 @@ class AvisoProductosPorVencerTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_si_expo_no_responde_el_inventario_se_lista_igual(): void
+    public function test_si_expo_no_recibio_nada_el_inventario_se_lista_igual_y_se_reintenta(): void
     {
-        Http::fake([self::EXPO => fn () => throw new ConnectionException('sin red')]);
+        $sinRed = true;
+        $opciones = [];
+        Http::fake([self::EXPO => function (Request $p, array $o) use (&$sinRed, &$opciones) {
+            $opciones[] = $o;
+            if ($sinRed) {
+                throw new ConnectionException('sin red');
+            }
+
+            return Http::response(['data' => [['status' => 'ok']]]);
+        }]);
         $this->producto('Leche', '2026-12-15');
 
         $this->comoAdmin()->getJson('/api/v1/productos')->assertOk()->assertJsonCount(1, 'productos');
-        // Ya se intentó hoy: no se reintenta en cada consulta.
-        $this->assertSame(1, DB::table('avisos_diarios')->count());
+        $this->assertSame('2026-12-12', DB::table('avisos_diarios')->value('dia'), 'La marca de hoy se deshace.');
+        $this->assertSame([2, 4], [$opciones[0]['connect_timeout'], $opciones[0]['timeout']]);
+
+        $sinRed = false;
+        $this->comoAdmin()->getJson('/api/v1/productos')->assertOk();
+        $this->comoAdmin()->getJson('/api/v1/productos')->assertOk();
+        $this->assertCount(2, $opciones, 'Se reintenta una vez y, ya enviado, no se repite.');
+        $this->assertSame('2026-12-13', DB::table('avisos_diarios')->value('dia'));
+    }
+
+    public function test_si_no_se_sabe_si_expo_lo_recibio_no_se_repite(): void
+    {
+        Http::fake([self::EXPO => Http::response('no es json')]);
+        $this->producto('Leche', '2026-12-15');
+
+        $this->assertTrue($this->servicio()->avisarPorVencer());
+        $this->assertFalse($this->servicio()->avisarPorVencer());
+        Http::assertSentCount(1);
     }
 
     public function test_si_falla_la_base_al_buscar_el_inventario_se_lista_igual(): void

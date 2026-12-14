@@ -35,6 +35,9 @@ class ReservasServicio
 {
     private const INTENTOS_CODIGO = 20;
 
+    /** Reservas por pasada en el camino perezoso: caben en un solo lote de Expo aunque tengan dos dispositivos. */
+    private const PEREZOSO_MAXIMO = 50;
+
     private const INDICE_CODIGO = 'idx_reservas_codigo_activo';
 
     private const INDICE_CLAVE = 'idx_reservas_clave_idempotencia';
@@ -384,41 +387,62 @@ class ReservasServicio
      * Avisa a los clientes cuyas reservas activas vencen en menos de AVISO_RESERVA_HORAS_ANTES horas.
      * Devuelve cuántas avisó.
      *
-     * Un solo aviso por reserva: antes de enviar se marca con un UPDATE condicionado a que siga sin
-     * marcar y activa. Si dos procesos llegan a la vez, PostgreSQL vuelve a evaluar la condición en
-     * el segundo y no cambia ninguna fila, así que ese no envía nada.
+     * Un solo aviso por reserva: antes de enviar se marcan con un UPDATE condicionado a que sigan sin
+     * marcar y activas. Si dos procesos llegan a la vez, PostgreSQL vuelve a evaluar la condición en
+     * el segundo y no cambia esas filas, así que ese no las envía.
+     *
+     * Todos los avisos de la pasada van juntos, en lotes de hasta 100 mensajes. Los que seguro no
+     * llegaron a Expo (sin conexión o lote rechazado) se desmarcan para la próxima pasada; un corte a
+     * mitad de envío deja la marca, porque Expo pudo recibirlo y reintentar lo duplicaría.
+     *
+     * @param  bool  $perezoso  Dentro de una petición: a lo sumo PEREZOSO_MAXIMO reservas y tiempos cortos.
      */
-    public function avisarPorVencer(): int
+    public function avisarPorVencer(bool $perezoso = false): int
     {
         $horas = (int) config('manodura.aviso_reserva_horas_antes');
         if ($horas <= 0) {
             return 0;
         }
         $ahora = now();
-        $candidatas = $this->porAvisar($ahora, $horas)->orderBy('vence_en')->orderBy('id')->get(['id', 'cliente_id', 'vence_en']);
-
-        $avisadas = 0;
-        foreach ($candidatas as $reserva) {
-            // toBase(): la marca no cuenta como edición (no cambia actualizada_en).
-            if ($this->porAvisar($ahora, $horas)->whereKey($reserva->id)->toBase()->update(['aviso_vencimiento_en' => $ahora]) === 0) {
-                continue;
-            }
-            $this->avisos->avisarCliente(
-                $reserva->cliente_id,
-                'Tu pedido está por vencer',
-                "Tu reserva #{$reserva->id} vence {$this->cuando($reserva->vence_en)}. Retírala antes de esa hora o se liberarán los productos.",
-                ['tipo' => 'reserva_por_vencer', 'reservaId' => $reserva->id],
-            );
-            $avisadas++;
+        $ids = $this->porAvisar($ahora, $horas)->orderBy('vence_en')->orderBy('id')
+            ->when($perezoso, fn ($q) => $q->limit(self::PEREZOSO_MAXIMO))
+            ->pluck('id')->all();
+        if ($ids === []) {
+            return 0;
         }
 
-        return $avisadas;
+        // Las mismas condiciones que porAvisar(), en una sola sentencia que devuelve lo que marcó.
+        // No toca actualizada_en: la marca no cuenta como edición.
+        $lista = fn (array $valores) => implode(', ', array_fill(0, count($valores), '?'));
+        $marcadas = DB::select(
+            'update reservas set aviso_vencimiento_en = ?
+             where id in ('.$lista($ids).') and estado in ('.$lista(ReglasReserva::ACTIVOS).')
+               and aviso_vencimiento_en is null and vence_en > ? and vence_en < ?
+             returning id, cliente_id, vence_en',
+            [$ahora, ...$ids, ...ReglasReserva::ACTIVOS, $ahora, $ahora->copy()->addHours($horas)],
+        );
+
+        $avisos = [];
+        foreach ($marcadas as $fila) {
+            $avisos[$fila->id] = [
+                'clienteId' => $fila->cliente_id,
+                'titulo' => 'Tu pedido está por vencer',
+                'cuerpo' => "Tu reserva #{$fila->id} vence {$this->cuando(CarbonImmutable::parse($fila->vence_en))}. Retírala antes de esa hora o se liberarán los productos.",
+                'datos' => ['tipo' => 'reserva_por_vencer', 'reservaId' => $fila->id],
+            ];
+        }
+        $noLlegaron = $avisos === [] ? [] : $this->avisos->avisarClientes($avisos, rapido: $perezoso);
+        if ($noLlegaron !== []) {
+            Reserva::whereIn('id', $noLlegaron)->where('aviso_vencimiento_en', $ahora)->toBase()->update(['aviso_vencimiento_en' => null]);
+        }
+
+        return count($avisos) - count($noLlegaron);
     }
 
     private function avisarPorVencerSinFallar(): void
     {
         try {
-            $this->avisarPorVencer();
+            $this->avisarPorVencer(perezoso: true);
         } catch (Throwable $e) {
             Log::error('[vencimiento] Falló el aviso de reservas por vencer: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
         }

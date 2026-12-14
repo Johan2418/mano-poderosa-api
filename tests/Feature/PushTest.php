@@ -248,6 +248,49 @@ class PushTest extends TestCase
         $this->assertSame(1, $intentos);
     }
 
+    public function test_avisar_clientes_informa_solo_los_avisos_que_seguro_no_llegaron(): void
+    {
+        $intentos = 0;
+        Http::fake([self::EXPO => function (Request $p) use (&$intentos) {
+            // El primer lote llega; el segundo no consigue conectar.
+            return ++$intentos === 1
+                ? Http::response(['data' => array_fill(0, count($p->data()), ['status' => 'ok'])])
+                : throw new ConnectionException('sin red');
+        }]);
+        $clientes = [];
+        foreach ([99, 2, 1] as $i => $dispositivos) {
+            $cliente = Cliente::factory()->create(['usuario_id' => Usuario::factory()->create()->id]);
+            DB::table('push_tokens')->insert(array_map(
+                fn ($n) => ['usuario_id' => $cliente->usuario_id, 'token' => "ExponentPushToken[c{$i}-{$n}]"],
+                range(1, $dispositivos),
+            ));
+            $clientes[] = $cliente;
+        }
+        $sinDispositivos = Cliente::factory()->create();
+        $aviso = fn (Cliente $c) => ['clienteId' => $c->id, 'titulo' => 'T', 'cuerpo' => 'C', 'datos' => []];
+
+        $noLlegaron = $this->avisos()->avisarClientes([
+            'a' => $aviso($clientes[0]), 'b' => $aviso($clientes[1]), 'c' => $aviso($clientes[2]), 'd' => $aviso($sinDispositivos),
+        ]);
+
+        // "b" tiene un mensaje en cada lote: uno llegó, así que no se reintenta (se duplicaría).
+        $this->assertSame(['c'], $noLlegaron);
+        $this->assertSame(2, $intentos);
+    }
+
+    public function test_si_falla_antes_de_enviar_informa_todos_los_avisos(): void
+    {
+        Http::fake();
+        DB::beforeExecuting(fn () => throw new \RuntimeException('base caída'));
+
+        $this->assertSame([7, 9], $this->avisos()->avisarClientes([
+            7 => ['clienteId' => 1, 'titulo' => 'T', 'cuerpo' => 'C', 'datos' => []],
+            9 => ['clienteId' => 2, 'titulo' => 'T', 'cuerpo' => 'C', 'datos' => []],
+        ]));
+        $this->assertFalse($this->avisos()->avisarAdmins('T', 'C', []));
+        Http::assertNothingSent();
+    }
+
     public function test_un_lote_con_error_http_no_detiene_el_siguiente(): void
     {
         Http::fake([self::EXPO => Http::sequence()->push('caído', 500)->push(['data' => []])]);

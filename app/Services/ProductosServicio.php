@@ -172,31 +172,39 @@ class ProductosServicio
      *
      * El día se marca antes de enviar con una sola sentencia atómica: si dos procesos llegan a la
      * vez, solo uno la gana. Sin productos que avisar no se marca, así uno que venza más tarde ese
-     * mismo día todavía se avisa.
+     * mismo día todavía se avisa. Si es seguro que el aviso no llegó a Expo, la marca se deshace y
+     * otra pasada lo reintenta.
+     *
+     * @param  bool  $perezoso  Dentro de una petición: tiempos de envío cortos.
      */
-    public function avisarPorVencer(): bool
+    public function avisarPorVencer(bool $perezoso = false): bool
     {
         $productos = $this->porVencer();
-        if ($productos->isEmpty() || ! $this->marcarDia(self::AVISO_POR_VENCER)) {
+        if ($productos->isEmpty() || ! ($marca = $this->marcarDia(self::AVISO_POR_VENCER))) {
             return false;
         }
 
         $proximo = $productos->first();
         $cantidad = $productos->count();
-        $this->avisos->avisarAdmins(
+        $llego = $this->avisos->avisarAdmins(
             'Productos por vencer',
             "{$cantidad} producto(s) por vencer o vencidos. El más próximo: {$proximo->nombre}, ".self::textoDias(Fecha::diasDesdeHoy($proximo->fecha_vencimiento)).'.',
             ['tipo' => self::AVISO_POR_VENCER, 'cantidad' => $cantidad],
+            rapido: $perezoso,
         );
+        if (! $llego) {
+            // Solo la marca propia: si otro proceso ya la cambió, no se toca.
+            DB::table('avisos_diarios')->where($marca)->update(['dia' => DB::raw("dia - interval '1 day'")]);
+        }
 
-        return true;
+        return $llego;
     }
 
     /** Como vencerSinFallar de las reservas: un fallo se registra y nunca llega a la respuesta. */
     public function avisarPorVencerSinFallar(): void
     {
         try {
-            $this->avisarPorVencer();
+            $this->avisarPorVencer(perezoso: true);
         } catch (Throwable $e) {
             Log::error('[vencimiento] Falló el aviso de productos por vencer: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
         }
@@ -213,18 +221,23 @@ class ProductosServicio
         };
     }
 
-    /** Reclama el día de hoy para el aviso; false si otro proceso ya lo envió hoy. */
-    private function marcarDia(string $tipo): bool
+    /**
+     * Reclama el día de hoy para el aviso. Devuelve la marca (para poder deshacerla) o null si otro
+     * proceso ya lo envió hoy.
+     *
+     * @return array{tipo: string, dia: string, enviado_en: string}|null
+     */
+    private function marcarDia(string $tipo): ?array
     {
         $fila = DB::selectOne(
             'INSERT INTO avisos_diarios (tipo, dia, enviado_en) VALUES (?, ?, ?)
              ON CONFLICT (tipo) DO UPDATE SET dia = EXCLUDED.dia, enviado_en = EXCLUDED.enviado_en
              WHERE avisos_diarios.dia < EXCLUDED.dia
-             RETURNING tipo',
+             RETURNING tipo, dia, enviado_en',
             [$tipo, Fecha::hoyEnTienda(), now()],
         );
 
-        return $fila !== null;
+        return $fila === null ? null : (array) $fila;
     }
 
     /**

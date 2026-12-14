@@ -179,14 +179,106 @@ class AvisoReservaPorVencerTest extends TestCase
         $this->assertSame(['ExponentPushToken[ana]'], array_column($this->enviados(), 'to'));
     }
 
-    public function test_si_expo_no_responde_las_reservas_se_listan_igual_y_no_se_reintenta(): void
+    /** Expo con un comportamiento que la prueba puede cambiar; guarda las opciones de cada envío. */
+    private function expoControlado(string &$modo, array &$opciones): void
     {
-        Http::fake([self::EXPO => fn () => throw new ConnectionException('sin red')]);
+        Http::fake([self::EXPO => function (Request $p, array $o) use (&$modo, &$opciones) {
+            $opciones[] = $o;
+
+            return match ($modo) {
+                'sin_red' => throw new ConnectionException('sin red'),
+                'error' => Http::response(['errors' => [['code' => 'INTERNAL']]], 500),
+                'incierto' => Http::response('no es json'),
+                default => Http::response(['data' => array_fill(0, count($p->data()), ['status' => 'ok'])]),
+            };
+        }]);
+    }
+
+    public function test_si_expo_no_recibio_nada_las_reservas_se_listan_igual_y_se_reintenta(): void
+    {
+        [$modo, $opciones] = ['sin_red', []];
+        $this->expoControlado($modo, $opciones);
         $reserva = $this->reserva('2026-12-13T19:00:00Z');
 
         $this->comoCliente($this->ana)->getJson('/api/v1/reservas')->assertOk()->assertJsonCount(1, 'reservas');
+        $this->assertNull($reserva->fresh()->aviso_vencimiento_en, 'Sin conexión no queda marcada sin aviso.');
+
+        $modo = 'ok';
+        $this->assertSame(1, $this->servicio()->avisarPorVencer());
+        $this->assertNotNull($reserva->fresh()->aviso_vencimiento_en);
+        $this->assertSame(0, $this->servicio()->avisarPorVencer());
+        $this->assertCount(2, $opciones);
+    }
+
+    public function test_si_expo_rechaza_el_lote_entero_se_desmarca(): void
+    {
+        [$modo, $opciones] = ['error', []];
+        $this->expoControlado($modo, $opciones);
+        $reserva = $this->reserva('2026-12-13T19:00:00Z');
+
+        $this->assertSame(0, $this->servicio()->avisarPorVencer());
+
+        $this->assertNull($reserva->fresh()->aviso_vencimiento_en);
+    }
+
+    public function test_si_no_se_sabe_si_expo_lo_recibio_queda_marcada_para_no_duplicarlo(): void
+    {
+        [$modo, $opciones] = ['incierto', []];
+        $this->expoControlado($modo, $opciones);
+        $reserva = $this->reserva('2026-12-13T19:00:00Z');
+
+        $this->assertSame(1, $this->servicio()->avisarPorVencer());
+        $this->assertSame(0, $this->servicio()->avisarPorVencer());
 
         $this->assertNotNull($reserva->fresh()->aviso_vencimiento_en);
+        $this->assertCount(1, $opciones);
+    }
+
+    public function test_todos_los_avisos_de_una_pasada_van_en_un_solo_envio(): void
+    {
+        $this->fakeExpo();
+        $beto = Cliente::where('id', '!=', $this->ana->id)->first();
+        $primera = $this->reserva('2026-12-13T18:00:00Z');
+        $segunda = $this->reserva('2026-12-13T19:00:00Z');
+        $deBeto = Reserva::factory()->create(['cliente_id' => $beto->id, 'vence_en' => '2026-12-13T19:30:00Z']);
+
+        $this->assertSame(3, $this->servicio()->avisarPorVencer());
+
+        Http::assertSentCount(1);
+        $this->assertSame(
+            [['ExponentPushToken[ana]', $primera->id], ['ExponentPushToken[ana]', $segunda->id], ['ExponentPushToken[beto]', $deBeto->id]],
+            array_map(fn ($m) => [$m['to'], $m['data']['reservaId']], $this->enviados()),
+        );
+    }
+
+    public function test_el_camino_perezoso_usa_tiempos_cortos_y_a_lo_sumo_50_reservas_por_pasada(): void
+    {
+        [$modo, $opciones] = ['ok', []];
+        $this->expoControlado($modo, $opciones);
+        for ($i = 0; $i < 51; $i++) {
+            $this->reserva('2026-12-13T19:00:00Z');
+        }
+
+        $this->comoCliente($this->ana)->getJson('/api/v1/reservas')->assertOk();
+        $this->assertSame(1, Reserva::whereNull('aviso_vencimiento_en')->count());
+        $this->comoCliente($this->ana)->getJson('/api/v1/reservas')->assertOk();
+        $this->assertSame(0, Reserva::whereNull('aviso_vencimiento_en')->count());
+
+        $this->assertSame([50, 1], array_map(fn ($p) => count($p[0]->data()), Http::recorded()->all()));
+        $this->assertSame([2, 4], [$opciones[0]['connect_timeout'], $opciones[0]['timeout']]);
+    }
+
+    public function test_el_programador_usa_los_tiempos_normales_y_no_tiene_tope(): void
+    {
+        [$modo, $opciones] = ['ok', []];
+        $this->expoControlado($modo, $opciones);
+        for ($i = 0; $i < 51; $i++) {
+            $this->reserva('2026-12-13T19:00:00Z');
+        }
+
+        $this->artisan('reservas:vencer')->expectsOutput('51 aviso(s) de reserva por vencer.')->assertSuccessful();
+
+        $this->assertSame([3, 5], [$opciones[0]['connect_timeout'], $opciones[0]['timeout']]);
     }
 
     public function test_si_falla_la_base_al_avisar_las_reservas_se_listan_igual(): void

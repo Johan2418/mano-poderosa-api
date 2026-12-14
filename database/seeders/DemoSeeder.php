@@ -151,9 +151,20 @@ class DemoSeeder extends Seeder
     {
         app()->instance(AvisosServicio::class, new class extends AvisosServicio
         {
-            public function avisarAdmins(string $titulo, string $cuerpo, array $datos): void {}
+            public function avisarAdmins(string $titulo, string $cuerpo, array $datos, bool $rapido = false): bool
+            {
+                return true;
+            }
 
-            public function avisarCliente(int $clienteId, string $titulo, string $cuerpo, array $datos): void {}
+            public function avisarCliente(int $clienteId, string $titulo, string $cuerpo, array $datos, bool $rapido = false): bool
+            {
+                return true;
+            }
+
+            public function avisarClientes(array $avisos, bool $rapido = false): array
+            {
+                return [];
+            }
         });
         $this->clientes = app(ClientesServicio::class);
         $this->cuentas = app(CuentasServicio::class);
