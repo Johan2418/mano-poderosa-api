@@ -140,6 +140,7 @@ No usar los reportes `json` o `html` de Newman como evidencia sin revisarlos: in
 | `LIMITE_CREDITO_DEFECTO` | No | `50` | Límite para clientes sin límite propio. |
 | `INTERVALO_VENCIMIENTO_MINUTOS` | No | `5` | Frecuencia del vencimiento periódico (1 a 59). |
 | `LIMITE_INTENTOS_CORREO` | No | `10` | Rechazos de login, registro o cambio de clave por correo e IP cada 15 minutos. Ver [Límite de intentos](#límite-de-intentos). |
+| `BCRYPT_ROUNDS` | No | `12` | Costo de las claves. Mínimo 10 (si es menor, se usa 10). En Render gratis conviene `10`: ver [Velocidad del login](#velocidad-del-login). Al cambiarlo, cada clave se rehace al iniciar sesión. |
 | `LIMITE_INTENTOS_IP` | No | `300` | Intentos de login, registro y cambio de clave por IP cada 15 minutos, correctos o no. |
 | `TIENDA_ZONA_HORARIA` | No | `America/Guayaquil` | Zona de la tienda: define "hoy" para `diasParaVencer`, el aviso diario y `/estadisticas`. El servidor sigue en UTC. |
 | `DIAS_AVISO_VENCIMIENTO` | No | `7` | Días de anticipación del aviso de productos por vencer. |
@@ -169,7 +170,7 @@ docker build -t mano-dura-laravel .
 docker run --rm -p 10000:10000 --env-file .env.docker mano-dura-laravel
 ```
 
-`.env.docker` (ya ignorado por Git) lleva al menos `APP_KEY`, `DB_URL`, `ADMIN_CORREO`, `ADMIN_CLAVE`, `APP_ENV=production`, `APP_DEBUG=false` y `LOG_CHANNEL=stderr`. Los valores van sin comillas. Desde el contenedor, la base de la propia máquina es `host.docker.internal`, no `localhost`.
+`.env.docker` (ya ignorado por Git) lleva al menos `APP_KEY`, `DB_CONNECTION=pgsql`, `DB_URL`, `ADMIN_CORREO`, `ADMIN_CLAVE`, `APP_ENV=production`, `APP_DEBUG=false` y `LOG_CHANNEL=stderr`. Los valores van sin comillas. Desde el contenedor, la base de la propia máquina es `host.docker.internal`, no `localhost`.
 
 Al iniciar, el contenedor comprueba las variables, migra, siembra lo que falte y arranca Apache. Reiniciarlo no cambia claves, stock ni datos. Si falta una variable, termina e indica su nombre.
 
@@ -195,7 +196,7 @@ URL_BASE=http://localhost:10000 PRUEBA_ADMIN_CORREO=... PRUEBA_ADMIN_CLAVE=... \
 Lo hace el equipo. El servicio Node sigue en marcha hasta que la app apunte al nuevo.
 
 1. **Repositorio.** Subir este proyecto a GitHub o GitLab. Antes, `git ls-files | grep .env` solo debe mostrar `.env.example`.
-2. **Neon.** Crear un proyecto nuevo, en una región cercana a la de Render (`oregon` en `render.yaml`). En **Connect**, **desactivar "Connection pooling"** y copiar la cadena **directa**: el host no lleva `-pooler`. Las migraciones necesitan la conexión directa. **Quitar todo desde el `?`** (`?sslmode=require…`): ese valor reemplaza a `DB_SSLMODE`, y con `DB_SSLROOTCERT=system` el arranque falla con `weak sslmode "require"`.
+2. **Neon.** Crear un proyecto nuevo, **en la misma región que Render** (ver [Velocidad del login](#velocidad-del-login)): `oregon` en `render.yaml` corresponde a AWS `us-west-2`. En **Connect**, **desactivar "Connection pooling"** y copiar la cadena **directa**: el host no lleva `-pooler`. Las migraciones necesitan la conexión directa. **Quitar todo desde el `?`** (`?sslmode=require…`): ese valor reemplaza a `DB_SSLMODE`, y con `DB_SSLROOTCERT=system` el arranque falla con `weak sslmode "require"`.
 3. **Clave de la aplicación.** Ejecutar `php artisan key:generate --show` y guardar el resultado completo, con `base64:`. Debe ser distinta de la local.
 4. **Render.** **New → Blueprint** y elegir el repositorio. Se crea un servicio **nuevo**, `mano-dura-api-laravel`; no reutilizar el del backend Node.
 5. **Secretos.** Render pide los valores marcados `sync: false`:
@@ -277,6 +278,30 @@ curl -s -o /dev/null -D - -X POST https://<servicio>/api/v1/auth/login \
 3. Repetirlo en la primera red con `-H 'X-Forwarded-For: 1.2.3.4'`: la cuenta debe continuar. Si vuelve a 299, la IP se puede falsear.
 
 Si falla el paso 2, la alternativa es leer `CF-Connecting-IP`: Render indica en su [guía de PocketBase](https://render.com/articles/host-pocketbase-on-render) que Cloudflare la envía y rechaza las peticiones que ya la traen. Si falla el paso 3, hay que corregir `trustProxies` antes de abrir el servicio.
+
+### Velocidad del login
+
+Medido el 13 de diciembre de 2026 con la imagen de este repositorio limitada a 0,1 CPU (`docker run --cpus=0.1`, como Render gratis) y 50 ms de latencia agregada entre la API y PostgreSQL (`tc netem`). Mediana de 5 peticiones, dos rondas:
+
+| | Antes | Ahora |
+|---|---|---|
+| `POST /auth/login` con clave incorrecta | 5,1 s | 1,7 s |
+| `POST /auth/login` correcto | 4,4 s | 1,4–1,7 s |
+| `GET /salud` | 0,72 s | 0,40 s |
+
+En Render, con la API en Oregón y Neon en `us-east-2`, el login inválido tardaba 4,9 s: coincide con la medición. El tiempo se iba en dos cosas:
+
+1. **bcrypt con poca CPU.** Comprobar una clave con 12 rondas tarda 2,0 s con 0,1 CPU (0,18 s sin límite); con 10 rondas, 0,5 s. Por eso `render.yaml` usa `BCRYPT_ROUNDS=10`, el mínimo que se acepta (OWASP recomienda no bajar de 10). Las claves existentes se rehacen con el costo nuevo la próxima vez que su dueño inicia sesión.
+2. **Idas y vueltas a la base.** Un login hace 1 o 2 consultas propias y unas 13 más del límite de intentos (en la tabla `cache`, con 2 transacciones). Cada consulta preparada costaba 3 idas y vueltas (PREPARE, EXECUTE y DEALLOCATE); ahora va en una sola, con los valores todavía separados del SQL. Con 50 ms por ida y vuelta, eso eran unos 2,6 s y ahora cerca de 1,1 s.
+
+**Misma región para Render y Neon.** Lo que queda (conexión, límite de intentos y consultas) se multiplica por la latencia entre las dos regiones. Los 50 ms de la medición son una suposición para Oregón ↔ Ohio, no una medida tomada en Render. Con la API y la base en la misma región, la latencia es de pocos milisegundos y el login quedaría cerca de 0,6 s (lo que tarda bcrypt). Hay dos formas:
+
+- crear el servicio de Render en **Ohio** (`region: ohio`), que es la región de Neon `us-east-2`; o
+- crear la base de Neon en **AWS `us-west-2` (Oregón)** y mover los datos.
+
+Render no cambia la región de un servicio que ya existe: hay que crear uno nuevo y volver a cargar sus variables.
+
+El límite de intentos sigue en la base a propósito. En archivos no haría consultas, pero la caché en archivos no suma de forma atómica (con intentos en paralelo se perderían) y se vacía con cada reinicio: debilitaría la protección contra quien prueba claves.
 
 ### Límites del plan gratuito
 

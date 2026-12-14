@@ -7,6 +7,7 @@ services:
     name: mano-dura-api-laravel
     runtime: docker
     plan: free
+    # Debe ser la misma región que la base de Neon (oregon = AWS us-west-2, ohio = us-east-2): ver README.
     region: oregon
     dockerfilePath: ./Dockerfile
     healthCheckPath: /salud
@@ -67,5 +68,8 @@ services:
         value: "10"
       - key: LIMITE_INTENTOS_IP
         value: "300"
+      # Con 0,1 CPU, 12 rondas tardan unos 2 s por login y 10 rondas, 0,5 s (mínimo aceptado: 10).
+      - key: BCRYPT_ROUNDS
+        value: "10"
       - key: EXPO_ACCESS_TOKEN
         sync: false
