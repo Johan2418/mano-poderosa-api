@@ -57,8 +57,9 @@ class LoginRendimientoTest extends TestCase
 
         $consultas = [];
         $this->login('secreta1');
-        // Buscar el usuario, crear el token y leer su cliente (clienteId de la respuesta).
-        $this->assertCount(3, $consultas, implode("\n", $consultas));
+        // Buscar el usuario, bloquearlo para comprobar que la clave no cambió, crear el token y leer su
+        // cliente (clienteId de la respuesta).
+        $this->assertCount(4, $consultas, implode("\n", $consultas));
     }
 
     public function test_postgresql_ejecuta_cada_consulta_en_una_sola_ida_y_vuelta(): void

@@ -276,6 +276,9 @@ class AuthTest extends TestCase
         {
             public array $llamadas = ['make' => 0, 'check' => 0];
 
+            /** @var list<int> Costo de cada hash comprobado. */
+            public array $costos = [];
+
             public function make($value, array $options = [])
             {
                 $this->llamadas['make']++;
@@ -286,6 +289,7 @@ class AuthTest extends TestCase
             public function check($value, $hashedValue, array $options = [])
             {
                 $this->llamadas['check']++;
+                $this->costos[] = password_get_info($hashedValue)['options']['cost'] ?? 0;
 
                 return parent::check($value, $hashedValue, $options);
             }
@@ -293,9 +297,13 @@ class AuthTest extends TestCase
         $this->app->instance('hash', $contador);
         Hash::clearResolvedInstance('hash');
         $accion();
+        $this->ultimosCostos = $contador->costos;
 
         return $contador->llamadas;
     }
+
+    /** @var list<int> */
+    private array $ultimosCostos = [];
 
     public function test_login_hace_una_sola_operacion_bcrypt_exista_o_no_el_correo(): void
     {
@@ -303,11 +311,38 @@ class AuthTest extends TestCase
 
         $inexistente = $this->contarOperacionesBcrypt(fn () => $this
             ->postJson('/api/v1/auth/login', ['correo' => 'nadie@correo.com', 'clave' => '123456'])->assertUnauthorized());
-        $this->assertSame(['make' => 1, 'check' => 0], $inexistente);
+        $this->assertSame(['make' => 0, 'check' => 1], $inexistente);
+        $costoInexistente = $this->ultimosCostos;
 
         $existente = $this->contarOperacionesBcrypt(fn () => $this
             ->postJson('/api/v1/auth/login', ['correo' => 'ana@mitienda.com', 'clave' => 'mala'])->assertUnauthorized());
         $this->assertSame(['make' => 0, 'check' => 1], $existente);
+        // La misma operación con el mismo costo: el tiempo no revela si la cuenta existe.
+        $this->assertSame($this->ultimosCostos, $costoInexistente);
+    }
+
+    public function test_el_correo_inexistente_cuesta_lo_mismo_que_una_cuenta_con_las_rondas_configuradas(): void
+    {
+        config(['hashing.bcrypt.rounds' => 10]);
+        Hash::forgetDrivers();
+        $this->usuarioConClave('ana@mitienda.com', '123456'); // costo 10
+
+        foreach (['nadie@correo.com', 'ana@mitienda.com'] as $correo) {
+            $operaciones = $this->contarOperacionesBcrypt(fn () => $this
+                ->postJson('/api/v1/auth/login', ['correo' => $correo, 'clave' => 'mala'])->assertUnauthorized());
+            $this->assertSame(['make' => 0, 'check' => 1], $operaciones, $correo);
+            $this->assertSame([10], $this->ultimosCostos, $correo);
+        }
+    }
+
+    public function test_con_un_costo_sin_hash_ficticio_calcula_uno_del_mismo_costo(): void
+    {
+        config(['hashing.bcrypt.rounds' => 5]);
+
+        $operaciones = $this->contarOperacionesBcrypt(fn () => $this
+            ->postJson('/api/v1/auth/login', ['correo' => 'nadie@correo.com', 'clave' => 'mala'])->assertUnauthorized());
+
+        $this->assertSame(['make' => 1, 'check' => 0], $operaciones);
     }
 
     #[DataProvider('valoresNoTexto')]
