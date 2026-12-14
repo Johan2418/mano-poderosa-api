@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+use Pdo\Pgsql;
 
 return [
 
@@ -102,6 +103,10 @@ return [
             'timezone' => 'UTC',
             // Los parámetros incluyen hashes de claves y archivos completos: no van al registro.
             'mask_bindings_in_exception_messages' => true,
+            // Cada consulta en una sola ida y vuelta (PQexecParams) en lugar de PREPARE, EXECUTE y
+            // DEALLOCATE: con la base en otra región eso triplicaba la latencia. Los valores siguen
+            // viajando aparte del SQL (no es la emulación de PDO, que los insertaría en el texto).
+            'options' => extension_loaded('pdo_pgsql') ? [Pgsql::ATTR_DISABLE_PREPARES => true] : [],
         ],
 
         'sqlsrv' => [
