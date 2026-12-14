@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PushToken;
+use App\Support\TokenExpo;
 use GuzzleHttp\TransferStats;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -23,8 +24,6 @@ class AvisosServicio
     private const URL = 'https://exp.host/--/api/v2/push/send';
 
     private const LOTE = 100;
-
-    private const PATRON_TOKEN = '/^(?:Exponent|Expo)PushToken\[.+\]\z/s';
 
     /** Segundos de conexión y totales por lote. El camino perezoso (dentro de una petición) usa los cortos. */
     private const TIEMPOS = ['normal' => [3, 5], 'rapido' => [2, 4]];
@@ -83,7 +82,7 @@ class AvisosServicio
             $mensajes = [];
             $duenos = [];
             foreach ($avisos as $clave => [$tokens, $titulo, $cuerpo, $datos]) {
-                foreach (array_unique(array_filter($tokens, fn ($t) => preg_match(self::PATRON_TOKEN, $t) === 1)) as $to) {
+                foreach (array_unique(array_filter($tokens, TokenExpo::valido(...))) as $to) {
                     $mensajes[] = [
                         'to' => $to,
                         'sound' => 'default',

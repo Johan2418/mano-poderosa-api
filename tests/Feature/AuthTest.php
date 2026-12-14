@@ -511,10 +511,13 @@ class AuthTest extends TestCase
         $usuario = $this->usuarioConClave('ana@mitienda.com', '123456');
         $token = $usuario->createToken('app')->plainTextToken;
 
-        foreach ([['x'], 5, true, str_repeat('a', 301)] as $malo) {
+        foreach ([['x'], 5, true, str_repeat('a', 301), 'no-es-de-expo', 'ExponentPushToken[]'] as $malo) {
             $this->cerrarSesion($token, ['pushToken' => $malo])
                 ->assertStatus(400)->assertJsonPath('error.codigo', 'VALIDACION')->assertJsonPath('error.detalles.0.campo', 'pushToken');
         }
+        $this->cerrarSesion($token, ['pushToken' => 'no-es-de-expo'])->assertJsonPath(
+            'error.detalles.0.mensaje', 'El token de notificaciones no tiene el formato de Expo (ExponentPushToken[...]).',
+        );
         $this->assertSame(1, $usuario->tokens()->count());
 
         $this->flushHeaders()->postJson('/api/v1/auth/logout')->assertUnauthorized()->assertJsonPath('error.codigo', 'NO_AUTENTICADO');

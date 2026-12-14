@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\TokenExpo;
 use Illuminate\Foundation\Http\FormRequest;
 
 /** La clave nueva sigue las reglas del registro y debe ser distinta de la actual; pushToken, las del cierre de sesión. */
@@ -13,7 +14,7 @@ class CambiarClaveRequest extends FormRequest
             'claveActual' => ['bail', 'required', 'string', 'max:200'],
             'claveNueva' => ['bail', 'required', 'string', 'min:6', 'max:200', 'different:claveActual'],
             // El token Expo de este dispositivo: sus avisos se conservan; los de los demás se quitan.
-            'pushToken' => ['bail', 'nullable', 'string', 'max:300'],
+            'pushToken' => ['bail', 'nullable', 'string', 'max:300', TokenExpo::regla('El token de notificaciones')],
         ];
     }
 

@@ -156,6 +156,7 @@ class CambiarClaveTest extends TestCase
             'clave actual lista' => [['claveActual' => ['secreta1'], 'claveNueva' => 'nueva-clave'], 'claveActual', 'La clave actual es obligatoria.'],
             'clave actual larga' => [['claveActual' => str_repeat('a', 201), 'claveNueva' => 'nueva-clave'], 'claveActual', 'La clave actual no puede superar 200 caracteres.'],
             'push token lista' => [['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => ['x']], 'pushToken', 'El token de notificaciones debe ser un texto.'],
+            'push token sin formato' => [['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => 'fcm:abcdefghijklmnop'], 'pushToken', 'El token de notificaciones no tiene el formato de Expo (ExponentPushToken[...]).'],
             'push token largo' => [['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => str_repeat('a', 301)], 'pushToken', 'El token de notificaciones no puede superar 300 caracteres.'],
             'igual a la actual' => [['claveActual' => 'secreta1', 'claveNueva' => 'secreta1'], 'claveNueva', 'La clave nueva debe ser distinta de la actual.'],
         ];

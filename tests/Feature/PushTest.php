@@ -86,6 +86,45 @@ class PushTest extends TestCase
         $this->assertSame(0, PushToken::count());
     }
 
+    public static function tokensSinFormatoDeExpo(): array
+    {
+        return [
+            'texto cualquiera' => ['abcdefghijklmnop'],
+            'de FCM' => ['fcm:abcdefghijklmnop'],
+            'sin contenido' => ['ExponentPushToken[]'],
+            'sin cerrar' => ['ExponentPushToken[abc'],
+            'con algo después' => ['ExponentPushToken[abc]x'],
+            'otro prefijo' => ['ExpoToken[abcdefgh]'],
+        ];
+    }
+
+    #[DataProvider('tokensSinFormatoDeExpo')]
+    public function test_registrar_exige_el_formato_de_expo(string $token): void
+    {
+        $this->actingAs(Usuario::factory()->create(), 'sanctum')->postJson(self::RUTA, ['token' => $token])
+            ->assertStatus(400)
+            ->assertJsonPath('error.detalles', [['campo' => 'token', 'mensaje' => 'El token no tiene el formato de Expo (ExponentPushToken[...]).']]);
+        $this->assertSame(0, PushToken::count());
+    }
+
+    public function test_registrar_acepta_los_dos_prefijos_de_expo(): void
+    {
+        $usuario = Usuario::factory()->create();
+        foreach (['ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]', 'ExpoPushToken[yyyyyyyyyyyyyyyyyyyyyy]'] as $token) {
+            $this->actingAs($usuario, 'sanctum')->postJson(self::RUTA, ['token' => $token])->assertCreated();
+        }
+        $this->assertSame(2, PushToken::count());
+    }
+
+    public function test_un_token_viejo_sin_formato_se_puede_quitar(): void
+    {
+        // Pudo guardarse antes de exigir el formato: la baja no lo valida para no dejarlo atascado.
+        $usuario = Usuario::factory()->create();
+        $this->token($usuario, 'token-viejo-sin-formato');
+
+        $this->actingAs($usuario, 'sanctum')->deleteJson(self::RUTA, ['token' => 'token-viejo-sin-formato'])->assertNoContent();
+    }
+
     public function test_registrar_exige_sesion(): void
     {
         $this->postJson(self::RUTA, ['token' => 'ExponentPushToken[ana]'])->assertUnauthorized();

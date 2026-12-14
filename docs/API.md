@@ -148,7 +148,7 @@ Cuerpo opcional:
 { "pushToken": "ExponentPushToken[xxxxxxxx]" }
 ```
 Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiertas. Si llega `pushToken` y es del usuario, también borra ese registro de avisos; si no existe o es de otro usuario, no lo toca y no falla. Después, ese token responde 401.
-`204` (sin cuerpo) · Errores: 400 (`pushToken` que no es texto o supera 300 caracteres), 401.
+`204` (sin cuerpo) · Errores: 400 (`pushToken` que no es texto, supera 300 caracteres o no tiene el formato de Expo), 401.
 
 ### `POST /auth/clave` — autenticado (con límite de intentos)
 ```json
@@ -156,8 +156,8 @@ Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiert
 ```
 `claveNueva` con las reglas del registro (6 a 200 caracteres) y distinta de la actual; las claves conservan sus espacios. Cierra **las demás sesiones** del usuario: el token de esta petición sigue sirviendo.
 
-`pushToken` es opcional, con el formato de `POST /auth/logout` (texto de hasta 300 caracteres): el token Expo de este dispositivo. Se borran **todos los registros de avisos del usuario salvo ese**, así un dispositivo expulsado deja de recibir notificaciones. Sin `pushToken`, o con uno que no es del usuario, se borran todos los suyos (la app debe volver a registrar el de este dispositivo con `POST /push-tokens`).
-`204` (sin cuerpo) · Errores: 400 `VALIDACION` (con `claveActual` incorrecta: `detalles: [{ "campo": "claveActual", "mensaje": "La clave actual no es correcta." }]`; también si otra petición cambió la clave mientras tanto; `pushToken` que no es texto o supera 300 caracteres), 401, 429.
+`pushToken` es opcional, con el formato de `POST /auth/logout` (`ExponentPushToken[…]`, hasta 300 caracteres): el token Expo de este dispositivo. Se borran **todos los registros de avisos del usuario salvo ese**, así un dispositivo expulsado deja de recibir notificaciones. Sin `pushToken`, o con uno que no es del usuario, se borran todos los suyos (la app debe volver a registrar el de este dispositivo con `POST /push-tokens`).
+`204` (sin cuerpo) · Errores: 400 `VALIDACION` (con `claveActual` incorrecta: `detalles: [{ "campo": "claveActual", "mensaje": "La clave actual no es correcta." }]`; también si otra petición cambió la clave mientras tanto; `pushToken` que no es texto, supera 300 caracteres o no tiene el formato de Expo), 401, 429.
 
 ### `GET /auth/yo` — autenticado
 `200 { "usuario": { … } }` · Errores: 401.
@@ -387,7 +387,7 @@ En React Native: `<Image source={{ uri: base + url, headers: { Authorization: 'B
 ```json
 { "token": "ExponentPushToken[xxxxxxxx]", "plataforma": "android" }
 ```
-`plataforma`: `android` | `ios` | `web` (opcional). Si el token ya existía (otro usuario en el mismo celular) se reasigna al usuario actual.
+`token` con el formato de Expo: `ExponentPushToken[…]` o `ExpoPushToken[…]`, hasta 300 caracteres; otro valor es 400 en `token` ("El token no tiene el formato de Expo (ExponentPushToken[...])."). `plataforma`: `android` | `ios` | `web` (opcional). Si el token ya existía (otro usuario en el mismo celular) se reasigna al usuario actual. Los tokens guardados antes con otro formato no reciben avisos y se pueden quitar con `DELETE /push-tokens`, que no exige el formato.
 `201 { "pushToken": { "id": 1, "token": "…", "plataforma": "android", "actualizadoEn": "…" } }`
 
 ### `DELETE /push-tokens` — autenticado
