@@ -42,6 +42,9 @@
         <env name="RESERVA_HORAS_VENCIMIENTO" value="24"/>
         <env name="LIMITE_CREDITO_DEFECTO" value="50"/>
         <env name="INTERVALO_VENCIMIENTO_MINUTOS" value="5"/>
+        <env name="TIENDA_ZONA_HORARIA" value="America/Guayaquil"/>
+        <env name="DIAS_AVISO_VENCIMIENTO" value="7"/>
+        <env name="AVISO_RESERVA_HORAS_ANTES" value="3"/>
         <env name="LIMITE_INTENTOS_CORREO" value="10"/>
         <env name="LIMITE_INTENTOS_IP" value="300"/>
         <env name="EXPO_ACCESS_TOKEN" value=""/>

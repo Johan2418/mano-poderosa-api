@@ -13,6 +13,7 @@ use App\Services\CuentasServicio;
 use App\Services\PagosServicio;
 use App\Services\ProductosServicio;
 use App\Services\ReservasServicio;
+use App\Support\Fecha;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\UploadedFile;
@@ -58,6 +59,28 @@ class DemoSeeder extends Seeder
         'jabon' => ['Jabón de lavar', 0.80, 20, 'caja', '5DADE2'],
         'papel' => ['Papel higiénico x 4', 1.90, 8, 'rollo', '7D9BC1'],
     ];
+
+    /**
+     * Días hasta el vencimiento, contados desde hoy en la tienda: uno vencido, dos dentro del plazo
+     * de aviso y el resto lejos. Los que no figuran no tienen fecha (jabón, papel...).
+     */
+    private const VENCIMIENTOS = [
+        'queso' => -1,
+        'pan' => 1,
+        'leche' => 3,
+        'huevos' => 45,
+        'arroz' => 300,
+        'azucar' => 365,
+        'aceite' => 240,
+        'atun' => 540,
+        'fideo' => 330,
+        'cafe' => 200,
+        'avena' => 180,
+        'chifles' => 60,
+    ];
+
+    /** Umbral propio de stock bajo: la panela (6 unidades) se ve como baja con un mínimo de 8. */
+    private const STOCK_MINIMO = ['panela' => 8];
 
     private ClientesServicio $clientes;
 
@@ -157,11 +180,15 @@ class DemoSeeder extends Seeder
     private function sembrarCatalogo(): void
     {
         $numero = 0;
+        $hoy = Fecha::enTienda($this->ahora)->startOfDay();
         foreach (self::PRODUCTOS as $clave => [$nombre, $precio, $stock, $forma, $color]) {
+            $dias = self::VENCIMIENTOS[$clave] ?? null;
             $producto = $this->productos->crear([
                 'nombre' => $nombre, 'precio' => $precio, 'stock' => $stock, 'codigo_barras' => self::codigoBarras(++$numero),
                 // Un punto aproximado de Quito, no una tienda real.
                 'latitud' => -0.18, 'longitud' => -78.47, 'precision' => 15,
+                'fecha_vencimiento' => $dias === null ? null : $hoy->addDays($dias)->toDateString(),
+                'stock_minimo' => self::STOCK_MINIMO[$clave] ?? null,
             ], $this->admin);
             $this->productos->subirImagen($producto->id, ImagenDemo::producto($nombre, $forma, $color), $this->admin);
             $this->ids[$clave] = $producto->id;

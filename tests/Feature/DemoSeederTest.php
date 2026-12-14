@@ -11,6 +11,8 @@ use App\Models\PushToken;
 use App\Models\Reserva;
 use App\Models\Usuario;
 use App\Services\AvisosServicio;
+use App\Services\ProductosServicio;
+use App\Support\Fecha;
 use App\Support\ReglasReserva;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoSeeder;
@@ -91,6 +93,25 @@ class DemoSeederTest extends TestCase
             $this->assertImagen($this->get($producto->imagen_url)->assertOk()->baseResponse->getContent());
         }
         $this->assertTrue($productos->contains('stock', 0), 'Debe haber un producto agotado.');
+    }
+
+    public function test_el_inventario_muestra_vencidos_por_vencer_y_un_stock_minimo(): void
+    {
+        $this->sembrar();
+
+        $dias = Producto::whereNotNull('fecha_vencimiento')->get()
+            ->map(fn (Producto $p) => Fecha::diasDesdeHoy($p->fecha_vencimiento));
+        $plazo = config('manodura.dias_aviso_vencimiento');
+        $this->assertSame(1, $dias->filter(fn ($d) => $d < 0)->count(), 'Uno ya vencido.');
+        $this->assertSame(2, $dias->filter(fn ($d) => $d >= 0 && $d <= $plazo)->count(), 'Dos por vencer.');
+        $this->assertTrue($dias->every(fn ($d) => $d < 0 || $d <= $plazo || $d > 30), 'El resto, lejos.');
+        $this->assertTrue(Producto::whereNull('fecha_vencimiento')->exists(), 'Alguno sin fecha.');
+        // Los que avisan tienen stock: la demostración muestra el aviso.
+        $this->assertCount(3, $this->app->make(ProductosServicio::class)->porVencer());
+
+        $conMinimo = Producto::whereNotNull('stock_minimo')->get();
+        $this->assertCount(1, $conMinimo);
+        $this->assertLessThan($conMinimo[0]->stock_minimo, $conMinimo[0]->stock, 'Se ve como stock bajo.');
     }
 
     private function assertImagen(string $bytes): void
