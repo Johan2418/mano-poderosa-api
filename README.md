@@ -303,6 +303,10 @@ Render no cambia la región de un servicio que ya existe: hay que crear uno nuev
 
 El límite de intentos sigue en la base a propósito. En archivos no haría consultas, pero la caché en archivos no suma de forma atómica (con intentos en paralelo se perderían) y se vacía con cada reinicio: debilitaría la protección contra quien prueba claves.
 
+Un login correcto bloquea un instante la fila del usuario antes de emitir el token: si la clave cambió mientras se comprobaba, no hay sesión (`401`), y el rehash no pisa una clave nueva. Son tres idas y vueltas más que antes (unos 150 ms con 50 ms de latencia).
+
+**El tiempo no revela si una cuenta existe.** Con un correo inexistente se comprueba la clave contra un hash ficticio del mismo costo que `BCRYPT_ROUNDS`: la misma operación que con una cuenta real. **Límite que queda:** una cuenta cuyo hash tiene otro costo (creada antes de cambiar `BCRYPT_ROUNDS` y sin iniciar sesión desde entonces) tarda distinto: con 12 rondas guardadas y 10 configuradas, unos 2 s contra 0,5 s con 0,1 CPU. Se corrige sola cuando esa persona inicia sesión. Mientras tanto, el límite de intentos (10 rechazos por correo e IP y 300 por IP cada 15 minutos) frena la prueba de muchos correos. Igualar al costo más alto en uso no sirve: delataría a todas las cuentas ya actualizadas, que son la mayoría.
+
 ### Límites del plan gratuito
 
 Consultados en diciembre de 2026; revisarlos antes de publicar ([Render](https://render.com/docs/free), [Neon](https://neon.com/docs/introduction/plans)).

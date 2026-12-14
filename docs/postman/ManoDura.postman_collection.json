@@ -443,14 +443,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"claveActual\": \"{{clienteClave}}\",\n  \"claveNueva\": \"{{claveNueva}}\"\n}",
+              "raw": "{\n  \"claveActual\": \"{{clienteClave}}\",\n  \"claveNueva\": \"{{claveNueva}}\",\n  \"pushToken\": \"ExponentPushToken[postman-este-dispositivo]\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Cliente. Cambia la clave y cierra las demás sesiones; el token de esta petición sigue sirviendo. La clave nueva se genera al azar."
+            "description": "Cliente. Cambia la clave y cierra las demás sesiones: borra sus otros tokens y los avisos de los demás dispositivos (pushToken, opcional, es el de este y se conserva). El token de esta petición sigue sirviendo. La clave nueva se genera al azar."
           }
         },
         {

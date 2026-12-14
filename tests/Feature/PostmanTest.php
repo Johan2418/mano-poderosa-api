@@ -63,6 +63,15 @@ class PostmanTest extends TestCase
         }
     }
 
+    public function test_el_cambio_de_clave_muestra_el_push_token_del_dispositivo(): void
+    {
+        $cambio = collect($this->peticiones())->firstWhere('name', 'Cambiar clave del cliente');
+
+        $cuerpo = json_decode(str_replace(['{{clienteClave}}', '{{claveNueva}}'], 'x', $cambio['request']['body']['raw']), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['claveActual', 'claveNueva', 'pushToken'], array_keys($cuerpo));
+        $this->assertMatchesRegularExpression('/^ExponentPushToken\[.+\]$/', $cuerpo['pushToken']);
+    }
+
     public function test_las_credenciales_se_versionan_vacias(): void
     {
         $variables = array_column($this->coleccion()['variable'], 'value', 'key');

@@ -152,10 +152,12 @@ Borra **solo el token de esta sesión**: las de otros dispositivos siguen abiert
 
 ### `POST /auth/clave` — autenticado (con límite de intentos)
 ```json
-{ "claveActual": "123456", "claveNueva": "otra-clave" }
+{ "claveActual": "123456", "claveNueva": "otra-clave", "pushToken": "ExponentPushToken[xxxxxxxx]" }
 ```
 `claveNueva` con las reglas del registro (6 a 200 caracteres) y distinta de la actual; las claves conservan sus espacios. Cierra **las demás sesiones** del usuario: el token de esta petición sigue sirviendo.
-`204` (sin cuerpo) · Errores: 400 `VALIDACION` (con `claveActual` incorrecta: `detalles: [{ "campo": "claveActual", "mensaje": "La clave actual no es correcta." }]`), 401, 429.
+
+`pushToken` es opcional, con el formato de `POST /auth/logout` (texto de hasta 300 caracteres): el token Expo de este dispositivo. Se borran **todos los registros de avisos del usuario salvo ese**, así un dispositivo expulsado deja de recibir notificaciones. Sin `pushToken`, o con uno que no es del usuario, se borran todos los suyos (la app debe volver a registrar el de este dispositivo con `POST /push-tokens`).
+`204` (sin cuerpo) · Errores: 400 `VALIDACION` (con `claveActual` incorrecta: `detalles: [{ "campo": "claveActual", "mensaje": "La clave actual no es correcta." }]`; también si otra petición cambió la clave mientras tanto; `pushToken` que no es texto o supera 300 caracteres), 401, 429.
 
 ### `GET /auth/yo` — autenticado
 `200 { "usuario": { … } }` · Errores: 401.
@@ -287,7 +289,8 @@ Solo desde `Lista para retirar` y con el código correcto.
   "totales": { "pedidos": 9, "entregados": 5, "ventas": 31.85 } }
 ```
 - `pedidos`: reservas creadas ese día (cualquier estado).
-- `entregados` y `ventas`: reservas entregadas ese día y la suma de sus totales (lo vendido, cualquiera sea la forma de pago).
+- `entregados`: reservas entregadas ese día.
+- `ventas`: **total vendido** de esas reservas, la suma de sus ítems. **Incluye lo fiado (crédito) y lo que falta de los pagos parciales**: es lo vendido, no lo cobrado (la app lo muestra como "Vendido"). Lo cobrado y la deuda están en los movimientos de cada cliente.
 
 Errores: 400 `VALIDACION` (`dias` fuera de rango o no entero), 401, 403.
 
@@ -408,7 +411,9 @@ Para dejar de recibir avisos sin cerrar sesión. Al cerrar sesión basta enviar 
 
 **Productos por vencer:** cuenta los productos activos con stock que vencen dentro de `DIAS_AVISO_VENCIMIENTO` días (por defecto 7) o ya vencieron. El programador lo intenta cada hora de 08:00 a 20:00 de la tienda y también se revisa cuando un administrador consulta `GET /productos` (en el plan gratuito de Render el servidor se duerme). Una marca en la base por día de la tienda asegura un solo envío aunque dos procesos lo intenten a la vez; si ese día no hay productos que avisar, no se marca.
 
-**Reserva por vencer:** va en la misma pasada que vence reservas (programador cada `INTERVALO_VENCIMIENTO_MINUTOS` y consultas de reservas). Cada reserva se marca antes de enviar, con una actualización condicionada a que siga activa y sin aviso: nunca se envía dos veces.
+**Reserva por vencer:** va en la misma pasada que vence reservas (programador cada `INTERVALO_VENCIMIENTO_MINUTOS` y consultas de reservas). Cada reserva se marca antes de enviar, con una actualización condicionada a que siga activa y sin aviso: nunca se envía dos veces. Todos los avisos de una pasada viajan juntos, en lotes de hasta 100 mensajes.
+
+**Avisos dentro de una consulta:** en `GET /productos` y `GET /reservas` el envío corre después de armar la respuesta, pero con Apache (la imagen publicada) el cliente espera a que termine. Por eso ahí se usan tiempos cortos (2 s para conectar, 4 s en total) y a lo sumo 50 reservas por pasada (un lote); el resto sale en la siguiente. Medido con 0,1 CPU y Expo sin responder: la consulta pasa de ~0,2 s a ~2,2 s en la que envía. El programador usa 3 s y 5 s, sin tope. Si es seguro que el aviso no llegó a Expo (no se pudo conectar o rechazó el lote entero), la marca se deshace y otra pasada lo reintenta; un corte a mitad de envío conserva la marca, porque Expo pudo recibirlo y reintentar lo duplicaría.
 
 ---
 
