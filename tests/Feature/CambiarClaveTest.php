@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\PushToken;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -66,6 +67,51 @@ class CambiarClaveTest extends TestCase
         }
     }
 
+    private function pushTokens(Usuario $usuario, array $tokens): void
+    {
+        foreach ($tokens as $token) {
+            PushToken::create(['usuario_id' => $usuario->id, 'token' => $token]);
+        }
+    }
+
+    public function test_quita_los_avisos_de_los_demas_dispositivos_y_conserva_el_indicado(): void
+    {
+        $this->pushTokens($this->ana, ['ExponentPushToken[este]', 'ExponentPushToken[robado]', 'ExponentPushToken[viejo]']);
+        $beto = Usuario::factory()->create();
+        $this->pushTokens($beto, ['ExponentPushToken[beto]']);
+
+        $this->cambiar(['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => 'ExponentPushToken[este]'])->assertNoContent();
+
+        $this->assertSame(['ExponentPushToken[este]'], PushToken::where('usuario_id', $this->ana->id)->pluck('token')->all());
+        $this->assertSame(1, PushToken::where('usuario_id', $beto->id)->count());
+    }
+
+    public function test_sin_push_token_o_con_uno_ajeno_quita_todos_los_propios(): void
+    {
+        $beto = Usuario::factory()->create();
+        $this->pushTokens($beto, ['ExponentPushToken[beto]']);
+
+        foreach ([null, 'ExponentPushToken[beto]', 'ExponentPushToken[inexistente]'] as $i => $pushToken) {
+            $this->pushTokens($this->ana, ["ExponentPushToken[ana-$i]"]);
+            $clave = $i === 0 ? 'secreta1' : "nueva-clave-$i";
+            $cuerpo = ['claveActual' => $clave, 'claveNueva' => 'nueva-clave-'.($i + 1)] + ($pushToken ? ['pushToken' => $pushToken] : []);
+
+            $this->cambiar($cuerpo)->assertNoContent();
+
+            $this->assertSame(0, PushToken::where('usuario_id', $this->ana->id)->count(), (string) $pushToken);
+            $this->assertSame(1, PushToken::where('usuario_id', $beto->id)->count());
+        }
+    }
+
+    public function test_la_clave_actual_incorrecta_no_quita_avisos(): void
+    {
+        $this->pushTokens($this->ana, ['ExponentPushToken[este]', 'ExponentPushToken[otro]']);
+
+        $this->cambiar(['claveActual' => 'mala', 'claveNueva' => 'nueva-clave', 'pushToken' => 'ExponentPushToken[este]'])->assertStatus(400);
+
+        $this->assertSame(2, PushToken::where('usuario_id', $this->ana->id)->count());
+    }
+
     public function test_tambien_la_cambia_un_administrador(): void
     {
         $admin = Usuario::factory()->admin()->create(['clave_hash' => Hash::make('admin-123')]);
@@ -109,6 +155,8 @@ class CambiarClaveTest extends TestCase
             'clave nueva número' => [['claveActual' => 'secreta1', 'claveNueva' => 123456], 'claveNueva', 'La clave debe tener al menos 6 caracteres.'],
             'clave actual lista' => [['claveActual' => ['secreta1'], 'claveNueva' => 'nueva-clave'], 'claveActual', 'La clave actual es obligatoria.'],
             'clave actual larga' => [['claveActual' => str_repeat('a', 201), 'claveNueva' => 'nueva-clave'], 'claveActual', 'La clave actual no puede superar 200 caracteres.'],
+            'push token lista' => [['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => ['x']], 'pushToken', 'El token de notificaciones debe ser un texto.'],
+            'push token largo' => [['claveActual' => 'secreta1', 'claveNueva' => 'nueva-clave', 'pushToken' => str_repeat('a', 301)], 'pushToken', 'El token de notificaciones no puede superar 300 caracteres.'],
             'igual a la actual' => [['claveActual' => 'secreta1', 'claveNueva' => 'secreta1'], 'claveNueva', 'La clave nueva debe ser distinta de la actual.'],
         ];
     }

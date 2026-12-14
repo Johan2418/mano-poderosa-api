@@ -44,7 +44,9 @@ class AuthController extends Controller
 
     public function cambiarClave(CambiarClaveRequest $peticion): Response
     {
-        $this->servicio->cambiarClave($peticion->user(), $peticion->validated('claveActual'), $peticion->validated('claveNueva'));
+        $this->servicio->cambiarClave(
+            $peticion->user(), $peticion->validated('claveActual'), $peticion->validated('claveNueva'), $peticion->validated('pushToken'),
+        );
 
         return response()->noContent();
     }

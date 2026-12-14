@@ -126,13 +126,14 @@ class AuthServicio
     }
 
     /**
-     * Cambia la clave si la actual es correcta y cierra las demás sesiones del usuario.
+     * Cambia la clave si la actual es correcta y cierra las demás sesiones del usuario: borra sus otros
+     * tokens y los registros de avisos de sus otros dispositivos (todos salvo `$pushToken`, el de este).
      *
      * La clave actual incorrecta es un 400 en su campo (el usuario ya inició sesión: no es un 401).
      * El límite de intentos cuenta ese rechazo como un intento fallido.
      */
     public function cambiarClave(
-        Usuario $usuario, #[SensitiveParameter] string $actual, #[SensitiveParameter] string $nueva,
+        Usuario $usuario, #[SensitiveParameter] string $actual, #[SensitiveParameter] string $nueva, ?string $pushToken = null,
     ): void {
         $leido = $usuario->clave_hash;
         if (! Hash::check($actual, $leido)) {
@@ -140,7 +141,7 @@ class AuthServicio
         }
         $hash = Hash::make($nueva);
 
-        DB::transaction(function () use ($usuario, $leido, $hash) {
+        DB::transaction(function () use ($usuario, $leido, $hash, $pushToken) {
             // Si otra petición cambió la clave después de comprobarla, la "actual" ya no lo es.
             if (Usuario::whereKey($usuario->id)->lockForUpdate()->value('clave_hash') !== $leido) {
                 throw self::claveActualIncorrecta();
@@ -149,6 +150,9 @@ class AuthServicio
             $actual = $usuario->currentAccessToken();
             $usuario->tokens()
                 ->when($actual instanceof PersonalAccessToken, fn ($q) => $q->whereKeyNot($actual->getKey()))
+                ->delete();
+            PushToken::where('usuario_id', $usuario->id)
+                ->when($pushToken !== null, fn ($q) => $q->where('token', '!=', $pushToken))
                 ->delete();
         });
     }
