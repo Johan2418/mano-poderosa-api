@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\ErrorApp;
 use App\Models\MovimientoStock;
 use App\Models\Producto;
+use App\Models\PushToken;
 use App\Models\Usuario;
 use App\Support\ErrorBaseDatos;
 use App\Support\Fecha;
@@ -180,7 +181,9 @@ class ProductosServicio
     public function avisarPorVencer(bool $perezoso = false): bool
     {
         $productos = $this->porVencer();
-        if ($productos->isEmpty() || ! ($marca = $this->marcarDia(self::AVISO_POR_VENCER))) {
+        // Sin un dispositivo de administrador registrado (instalación nueva: la app lista productos antes
+        // de registrar el token) no se marca el día: el registro del token dispara otra pasada.
+        if ($productos->isEmpty() || ! $this->hayAdminsConAvisos() || ! ($marca = $this->marcarDia(self::AVISO_POR_VENCER))) {
             return false;
         }
 
@@ -208,6 +211,11 @@ class ProductosServicio
         } catch (Throwable $e) {
             Log::error('[vencimiento] Falló el aviso de productos por vencer: '.ErrorBaseDatos::ocultarValores($e)->getMessage());
         }
+    }
+
+    private function hayAdminsConAvisos(): bool
+    {
+        return PushToken::whereHas('usuario', fn ($q) => $q->where('rol', 'admin'))->exists();
     }
 
     public static function textoDias(int $dias): string

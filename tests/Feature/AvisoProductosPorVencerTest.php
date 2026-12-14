@@ -196,7 +196,18 @@ class AvisoProductosPorVencerTest extends TestCase
         Http::assertNothingSent();
     }
 
-    // --- programador ---
+    public function test_si_nadie_recibe_el_aviso_la_marca_se_deshace(): void
+    {
+        // Hay un token de administrador, pero no es de Expo: el aviso no se arma para nadie.
+        $this->fakeExpo();
+        PushToken::whereHas('usuario', fn ($q) => $q->where('rol', 'admin'))->update(['token' => 'no-es-de-expo']);
+        $this->producto('Leche', '2026-12-15');
+
+        $this->assertFalse($this->servicio()->avisarPorVencer());
+
+        $this->assertSame('2026-12-12', DB::table('avisos_diarios')->value('dia'));
+        Http::assertNothingSent();
+    }
 
     public function test_el_comando_avisa_y_esta_programado_en_la_zona_de_la_tienda(): void
     {

@@ -404,7 +404,13 @@ class ReservasServicio
             return 0;
         }
         $ahora = now();
-        $ids = $this->porAvisar($ahora, $horas)->orderBy('vence_en')->orderBy('id')
+        // Solo las de clientes con algún dispositivo registrado: las demás no se marcan ni ocupan el tope,
+        // y se avisan en la primera pasada después de que el cliente registre su token.
+        $ids = $this->porAvisar($ahora, $horas)
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('push_tokens')
+                ->join('clientes', 'clientes.usuario_id', '=', 'push_tokens.usuario_id')
+                ->whereColumn('clientes.id', 'reservas.cliente_id'))
+            ->orderBy('vence_en')->orderBy('id')
             ->when($perezoso, fn ($q) => $q->limit(self::PEREZOSO_MAXIMO))
             ->pluck('id')->all();
         if ($ids === []) {
@@ -439,7 +445,7 @@ class ReservasServicio
         return count($avisos) - count($noLlegaron);
     }
 
-    private function avisarPorVencerSinFallar(): void
+    public function avisarPorVencerSinFallar(): void
     {
         try {
             $this->avisarPorVencer(perezoso: true);

@@ -79,6 +79,37 @@ class AvisoReservaPorVencerTest extends TestCase
         $this->assertEquals(now(), $reserva->fresh()->aviso_vencimiento_en);
     }
 
+    public function test_las_reservas_sin_token_no_ocupan_el_tope_del_camino_perezoso(): void
+    {
+        $this->fakeExpo();
+        $sinToken = Cliente::factory()->create(['usuario_id' => Usuario::factory()->create()->id]);
+        for ($i = 0; $i < 50; $i++) {
+            Reserva::factory()->create(['cliente_id' => $sinToken->id, 'vence_en' => '2026-12-13T18:00:00Z']);
+        }
+        $deAna = $this->reserva('2026-12-13T19:30:00Z'); // vence después: quedaría fuera de las primeras 50
+
+        $this->comoCliente($this->ana)->getJson('/api/v1/reservas')->assertOk();
+
+        $this->assertSame([$deAna->id], array_column(array_column($this->enviados(), 'data'), 'reservaId'));
+        $this->assertSame(0, Reserva::where('cliente_id', $sinToken->id)->whereNotNull('aviso_vencimiento_en')->count());
+    }
+
+    public function test_si_el_token_desaparece_antes_de_enviar_la_reserva_se_desmarca(): void
+    {
+        $this->fakeExpo();
+        $reserva = $this->reserva('2026-12-13T19:30:00Z');
+        DB::beforeExecuting(function (string $sql) {
+            if (str_starts_with($sql, 'update reservas set aviso_vencimiento_en')) {
+                PushToken::where('token', 'ExponentPushToken[ana]')->delete();
+            }
+        });
+
+        $this->assertSame(0, $this->servicio()->avisarPorVencer());
+
+        $this->assertNull($reserva->fresh()->aviso_vencimiento_en);
+        Http::assertNothingSent();
+    }
+
     public function test_marcar_el_aviso_no_cuenta_como_edicion(): void
     {
         $this->fakeExpo();

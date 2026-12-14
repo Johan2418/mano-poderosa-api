@@ -185,8 +185,11 @@ class PushTest extends TestCase
     public function test_sin_tokens_no_llama_a_expo(): void
     {
         Http::fake();
-        $this->avisos()->avisarAdmins('T', 'C', []);
-        $this->avisos()->avisarCliente(Cliente::factory()->create()->id, 'T', 'C', []);
+        // Sin destinatarios el aviso no llegó a nadie: quien llama puede reintentarlo sin duplicarlo.
+        $this->assertFalse($this->avisos()->avisarAdmins('T', 'C', []));
+        $this->assertFalse($this->avisos()->avisarCliente(Cliente::factory()->create()->id, 'T', 'C', []));
+        $this->token(Usuario::factory()->admin()->create(), 'no-es-de-expo');
+        $this->assertFalse($this->avisos()->avisarAdmins('T', 'C', []), 'Un token inválido tampoco cuenta.');
 
         Http::assertNothingSent();
     }
@@ -274,7 +277,8 @@ class PushTest extends TestCase
         ]);
 
         // "b" tiene un mensaje en cada lote: uno llegó, así que no se reintenta (se duplicaría).
-        $this->assertSame(['c'], $noLlegaron);
+        // "d" no tiene dispositivos: no llegó a nadie.
+        $this->assertSame(['c', 'd'], $noLlegaron);
         $this->assertSame(2, $intentos);
     }
 

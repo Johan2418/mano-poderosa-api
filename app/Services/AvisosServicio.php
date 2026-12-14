@@ -66,8 +66,8 @@ class AvisosServicio
     }
 
     /**
-     * Arma un mensaje por dispositivo y los envía por lotes. Un aviso cuenta como no entregado solo si
-     * ninguno de sus mensajes salió: lotes no enviados tras un fallo de conexión, conexiones que no
+     * Arma un mensaje por dispositivo y los envía por lotes. Un aviso cuenta como no entregado si no
+     * tiene destinatarios válidos o si ninguno de sus mensajes salió: lotes no enviados tras un fallo de conexión, conexiones que no
      * llegaron a mandar nada o lotes que Expo rechazó entero. Un corte a mitad de camino es incierto
      * (Expo pudo recibirlo) y cuenta como entregado: reintentar podría duplicar el aviso.
      *
@@ -130,8 +130,9 @@ class AvisosServicio
                 PushToken::whereIn('token', $invalidos)->delete();
             }
 
-            return array_values(array_filter(array_keys($avisos), fn ($clave) => isset($porAviso[(string) $clave])
-                && ($fallidos[(string) $clave] ?? 0) === $porAviso[(string) $clave]));
+            // Sin ningún mensaje (no hay dispositivos válidos) el aviso tampoco llegó a nadie.
+            return array_values(array_filter(array_keys($avisos), fn ($clave) => ! isset($porAviso[(string) $clave])
+                || ($fallidos[(string) $clave] ?? 0) === $porAviso[(string) $clave]));
         } catch (Throwable $e) {
             $this->registrar('No se pudo enviar el aviso', $e);
 
